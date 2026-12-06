@@ -143,8 +143,9 @@
   const PERSON_ICON = '<svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>';
 
   function accountSettings(account) {
-    const head = document.querySelector('#settings-overlay .settings-head');
-    if (!head || document.getElementById('settings-account')) return;
+    // First in the settings body, so it gets the same insets as the rest.
+    const first = document.querySelector('#settings-overlay .settings-section');
+    if (!first || document.getElementById('settings-account')) return;
     const section = document.createElement('section');
     section.className = 'settings-section';
     section.id = 'settings-account';
@@ -160,32 +161,42 @@
       </div>
       ${account.role === 'owner' ? `
       <div class="settings-kicker share-kicker">Shared with</div>
-      <div class="settings-group" id="share-people"></div>
-      <div class="settings-group share-invite">
+      <div class="settings-group">
+        <div id="share-people"></div>
         <div class="settings-row settings-row-static">
           <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><path d="M19 8v6M16 11h6"/></svg>
-          <span><strong>Invite someone</strong><small>A link for one person, valid 14 days</small></span>
+          <span><strong>Invite someone</strong><small>One person, valid 14 days</small></span>
           <div class="seg seg-compact" id="share-role" role="group" aria-label="Access">
             <button type="button" data-share-role="viewer" class="active" aria-pressed="true">View</button>
             <button type="button" data-share-role="full" aria-pressed="false">Full</button>
           </div>
         </div>
-        <div class="settings-row settings-row-static share-link-row">
-          <input class="share-link" id="share-link" readonly placeholder="Create a link to share" aria-label="Invite link">
-          <button class="btn btn-primary" type="button" id="share-create">Create link</button>
-        </div>
+        <button class="settings-row share-create" id="share-create" type="button">
+          <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+          <span><strong id="share-create-title">Create invite link</strong><small id="share-create-meta">View only</small></span>
+          <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
       </div>
       <p class="settings-hint">View only sees everything but changes nothing. Full access can also import, scan mail and change settings.${account.vpn_only ? ' Everyone opens this portfolio over the VPN only.' : ''}</p>` : ''}`;
-    head.after(section);
+    first.before(section);
     section.querySelector('#settings-signout').addEventListener('click', () => clerk.signOut({ redirectUrl: '/' }));
     if (account.role === 'owner') shareSettings(section);
   }
 
   function shareSettings(section) {
     const people = section.querySelector('#share-people');
-    const link = section.querySelector('#share-link');
     const create = section.querySelector('#share-create');
+    const title = section.querySelector('#share-create-title');
+    const meta = section.querySelector('#share-create-meta');
     let role = 'viewer';
+    let url = null;
+
+    function reset() {
+      url = null;
+      create.classList.remove('is-ready');
+      title.textContent = 'Create invite link';
+      meta.textContent = ROLE_LABEL[role];
+    }
 
     async function loadPeople() {
       const { ok, data } = await api('/api/account/members');
@@ -195,8 +206,14 @@
         <div class="settings-row settings-row-static">
           ${PERSON_ICON}
           <span><strong>${esc(m.label || 'Someone')}</strong><small>${ROLE_LABEL[m.role]}</small></span>
-          <button class="btn btn-ghost" type="button" data-share-remove="${esc(m.id)}" data-share-name="${esc(m.label || 'this person')}">Remove</button>
-        </div>`).join('') : '<div class="settings-row settings-row-static share-empty"><span><small>Only you have access.</small></span></div>';
+          <button class="share-remove" type="button" data-share-remove="${esc(m.id)}" data-share-name="${esc(m.label || 'this person')}">Remove</button>
+        </div>`).join('') : `
+        <div class="settings-row settings-row-static">
+          ${PERSON_ICON}
+          <span><strong>Only you</strong><small>Nobody else can open this portfolio</small></span>
+        </div>`;
+      // The group draws lines between its rows; this wrapper holds some of them.
+      people.style.display = 'contents';
     }
 
     section.querySelector('#share-role').addEventListener('click', (event) => {
@@ -207,28 +224,33 @@
         b.classList.toggle('active', b === btn);
         b.setAttribute('aria-pressed', String(b === btn));
       }
-      link.value = '';
-      create.textContent = 'Create link';
+      reset();
     });
 
     create.addEventListener('click', async () => {
-      if (link.value) {
+      if (url) {
         // A link is ready: share it (phones) or copy it.
         if (navigator.share) {
-          navigator.share({ title: 'Portfolio', text: 'Open my portfolio with this link:', url: link.value }).catch(() => {});
+          navigator.share({ title: 'Portfolio', text: 'Open my portfolio with this link:', url }).catch(() => {});
         } else {
-          await navigator.clipboard?.writeText(link.value).catch(() => {});
-          link.select();
-          create.textContent = 'Copied';
+          await navigator.clipboard?.writeText(url).catch(() => {});
+          title.textContent = 'Copied';
         }
         return;
       }
       create.disabled = true;
+      title.textContent = 'Creating link…';
       const { ok, data } = await api('/api/account/invites', { role });
       create.disabled = false;
-      if (!ok) { link.value = ''; link.placeholder = data.message || 'Could not create a link'; return; }
-      link.value = data.url;
-      create.textContent = navigator.share ? 'Share' : 'Copy';
+      if (!ok) {
+        title.textContent = 'Could not create a link';
+        meta.textContent = data.message || 'Try again.';
+        return;
+      }
+      url = data.url;
+      create.classList.add('is-ready');
+      title.textContent = navigator.share ? 'Share invite link' : 'Copy invite link';
+      meta.textContent = url.replace(/^https?:\/\//, '');
     });
 
     people.addEventListener('click', async (event) => {
@@ -239,6 +261,7 @@
       if (res.ok) loadPeople(); else btn.disabled = false;
     });
 
+    reset();
     loadPeople();
   }
 
