@@ -2145,13 +2145,13 @@ async function scanMailboxFills() {
 
   pendingFills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
   fills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
-  return { fills, pendingFills, emailsFailed, parseErrors };
+  return { fills, pendingFills, emailsFound: emails.length, emailsFailed, parseErrors };
 }
 
 app.post('/api/gmail/scan', async (req, res) => {
   try {
     prunePendingImports();
-    const { fills, pendingFills, emailsFailed, parseErrors } = await scanMailboxFills();
+    const { fills, pendingFills, emailsFound, emailsFailed, parseErrors } = await scanMailboxFills();
 
     const token = crypto.randomBytes(16).toString('hex');
     pendingMailboxImports.set(token, { fills: pendingFills, createdAt: Date.now() });
@@ -2170,7 +2170,7 @@ app.post('/api/gmail/scan', async (req, res) => {
       fills,
       newCount,
       duplicateCount,
-      emailsFound: emails.length,
+      emailsFound,
       emailsFailed,
       parseErrors: parseErrors.slice(0, 5),
     });
