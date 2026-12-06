@@ -47,9 +47,25 @@ Open [http://localhost:3000](http://localhost:3000). The SQLite database is stor
 npm test
 ```
 
-Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax.
+Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax; and accounts: claim links, VPN-only accounts, and each login reaching only its own database.
 
 The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `12-app.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
+
+## Accounts
+
+Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` and the app asks for a login (Google or Apple, through [Clerk](https://clerk.com)). Each account has its own database in the data folder (`accounts/<id>.db`), and the registry is `accounts.db`. Without the keys the app serves its single database, as before.
+
+Accounts are made on the server, and someone takes one over by opening its link while signed in:
+
+```bash
+docker exec degiro-portfolio node src/accountsCli.js add <id> --name "Name"           # a new, empty portfolio
+docker exec degiro-portfolio node src/accountsCli.js add <id> --db degiro_portfolio.db # adopt an existing database
+docker exec degiro-portfolio node src/accountsCli.js link <id>                        # claim link, valid 14 days, single use
+docker exec degiro-portfolio node src/accountsCli.js vpn <id> on                      # only over the VPN
+docker exec degiro-portfolio node src/accountsCli.js list
+```
+
+A VPN-only account answers only to requests the reverse proxy marks with `X-Portfolio-Entry: tailnet` (the header and value are set with `DEGIRO_PORTFOLIO_VPN_HEADER` and `DEGIRO_PORTFOLIO_VPN_HEADER_VALUE`). The proxy must set it itself on its VPN listener and overwrite it everywhere else, and the container must not be reachable any other way.
 
 ## Docker
 

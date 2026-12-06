@@ -5,7 +5,9 @@ const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
 const { config, col } = require('./config');
-const { getDb, initDb } = require('./database');
+const { getDb, initDb, setRequireContext } = require('./database');
+const { openAccounts } = require('./accounts');
+const { createAccountGate, createNetworkCheck } = require('./auth');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuote, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { processTransactionFile, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch } = require('./importData');
@@ -69,6 +71,52 @@ app.get('/static/app.js', (_req, res) => {
 });
 app.use('/static', express.static(path.join(__dirname, 'static')));
 app.use(express.json());
+
+// ─── Accounts ────────────────────────────────────────────────────────
+// With Clerk keys set, every /api request needs a login, and runs inside the
+// database of the account that login owns. Without them the app serves its
+// one database to anyone who can reach it, as before.
+const accountsEnabled = Boolean(config.CLERK_SECRET_KEY && config.CLERK_PUBLISHABLE_KEY);
+const accounts = accountsEnabled ? openAccounts(config.DB_DIR) : null;
+let accountGate = null;
+
+app.get('/api/auth/config', (_req, res) => {
+  res.json({
+    accounts: accountsEnabled,
+    publishable_key: accountsEnabled ? config.CLERK_PUBLISHABLE_KEY : null,
+  });
+});
+
+if (accountsEnabled) {
+  setRequireContext(true);
+  const { clerkMiddleware, getAuth, clerkClient } = require('@clerk/express');
+  const isOnVpn = createNetworkCheck({ header: config.VPN_HEADER, value: config.VPN_HEADER_VALUE });
+  accountGate = createAccountGate({
+    accounts,
+    isOnVpn,
+    getUserId: (req) => getAuth(req).userId || null,
+  });
+  app.use('/api', clerkMiddleware(config.PUBLIC_URL ? { authorizedParties: [new URL(config.PUBLIC_URL).origin] } : {}));
+  app.use('/api', accountGate.gate);
+  accountGate.accountRoutes(app, {
+    getUserLabel: async (userId) => {
+      const user = await clerkClient.users.getUser(userId);
+      return user.primaryEmailAddress?.emailAddress || [user.firstName, user.lastName].filter(Boolean).join(' ') || null;
+    },
+  });
+}
+
+// File uploads finish in a stream callback; put the request back in its account.
+const uploadFile = [
+  upload.single('file'),
+  (req, res, next) => (accountGate ? accountGate.rebind(req, res, next) : next()),
+];
+
+// Runs fn once per account database, or once on the single database.
+async function forEachDatabase(fn) {
+  if (accounts) return accounts.forEachAccountDb(fn);
+  return fn(null);
+}
 
 function persistLivePriceSnapshot(db, stock, quote) {
   if (!quote || quote.price == null) return null;
@@ -865,11 +913,16 @@ function startHourlyLiveRefreshJob() {
 
     hourlyLiveRefreshRunning = true;
     try {
-      const { quotes, errors } = await collectAndPersistLiveQuotes();
-      const errSuffix = errors.length ? ` (${errors.length} errors)` : '';
-      console.log(`[HourlyLiveRefresh] Saved ${quotes.length} live quotes${errSuffix}`);
-    } catch (err) {
-      console.error('[HourlyLiveRefresh] Failed:', err.message);
+      await forEachDatabase(async (account) => {
+        const who = account ? ` for ${account.id}` : '';
+        try {
+          const { quotes, errors } = await collectAndPersistLiveQuotes();
+          const errSuffix = errors.length ? ` (${errors.length} errors)` : '';
+          console.log(`[HourlyLiveRefresh] Saved ${quotes.length} live quotes${who}${errSuffix}`);
+        } catch (err) {
+          console.error(`[HourlyLiveRefresh] Failed${who}:`, err.message);
+        }
+      });
     } finally {
       hourlyLiveRefreshRunning = false;
     }
@@ -902,7 +955,7 @@ app.get('/api/ping', (_req, res) => {
 });
 
 // ─── Root ────────────────────────────────────────────────────────────
-app.get('/', (_req, res) => {
+app.get(['/', '/claim/:token'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'static', 'index.html'));
 });
 
@@ -1665,7 +1718,7 @@ app.get('/api/portfolio-valuation-history', (req, res) => {
 });
 
 // ─── Upload transactions ─────────────────────────────────────────────
-app.post('/api/upload-transactions', upload.single('file'), async (req, res) => {
+app.post('/api/upload-transactions', uploadFile, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
 
@@ -2514,7 +2567,7 @@ app.get('/api/cash-movements', (_req, res) => {
 });
 
 // ─── Upload account statement ────────────────────────────────────────
-app.post('/api/upload-account', upload.single('file'), (req, res) => {
+app.post('/api/upload-account', uploadFile, (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
 
@@ -2832,12 +2885,6 @@ app.get('/api/time-travel/range', (_req, res) => {
     min_date: earliest?.min_date?.split('T')[0] || null,
     max_date: latest?.max_date?.split('T')[0] || null,
   });
-});
-
-// ─── Shutdown ────────────────────────────────────────────────────────
-app.post('/api/shutdown', (_req, res) => {
-  res.json({ status: 'shutting_down' });
-  setTimeout(() => process.exit(0), 200);
 });
 
 // ─── Start ───────────────────────────────────────────────────────────

@@ -9,6 +9,13 @@ const config = {
   HOST: process.env.DEGIRO_PORTFOLIO_HOST || '0.0.0.0',
   PORT: parseInt(process.env.DEGIRO_PORTFOLIO_PORT || '3000', 10),
   PUBLIC_URL: process.env.DEGIRO_PORTFOLIO_PUBLIC_URL || '',
+  // Accounts: sign-in with Clerk, one database per account. Off when no
+  // Clerk keys are set, and the app then serves the single DB_PATH database.
+  CLERK_PUBLISHABLE_KEY: process.env.CLERK_PUBLISHABLE_KEY || '',
+  CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || '',
+  // Header the reverse proxy sets on requests that came in over the VPN.
+  VPN_HEADER: (process.env.DEGIRO_PORTFOLIO_VPN_HEADER || 'x-portfolio-entry').toLowerCase(),
+  VPN_HEADER_VALUE: (process.env.DEGIRO_PORTFOLIO_VPN_HEADER_VALUE || 'tailnet').toLowerCase(),
   TRUST_PROXY: process.env.DEGIRO_PORTFOLIO_TRUST_PROXY !== '0' && process.env.DEGIRO_PORTFOLIO_TRUST_PROXY !== 'false',
 
   // Feature flags

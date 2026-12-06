@@ -1,22 +1,59 @@
 const Database = require('better-sqlite3');
 const fs = require('fs');
 const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
 const { config } = require('./config');
 
-let db;
+// Each account has its own SQLite file. A request (or a background job) runs
+// inside runWithDb(file, …), and every getDb() in that call chain resolves to
+// that file. Without accounts there is one file, config.DB_PATH.
+const dbContext = new AsyncLocalStorage();
+const handles = new Map();
+let requireContext = false;
+
+function openDb(file) {
+  let d = handles.get(file);
+  if (!d) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    d = new Database(file);
+    d.pragma('journal_mode = WAL');
+    d.pragma('foreign_keys = ON');
+    applySchema(d);
+    handles.set(file, d);
+  }
+  return d;
+}
 
 function getDb() {
-  if (!db) {
-    fs.mkdirSync(path.dirname(config.DB_PATH), { recursive: true });
-    db = new Database(config.DB_PATH);
-    db.pragma('journal_mode = WAL');
-    db.pragma('foreign_keys = ON');
-  }
-  return db;
+  const file = dbContext.getStore();
+  if (file) return openDb(file);
+  // With accounts on, there is no shared database to fall back to.
+  if (requireContext) throw new Error('No account database for this request');
+  return openDb(config.DB_PATH);
+}
+
+function runWithDb(file, fn) {
+  return dbContext.run(file, fn);
+}
+
+function currentDbFile() {
+  return dbContext.getStore() || null;
+}
+
+function setRequireContext(value) {
+  requireContext = Boolean(value);
+}
+
+function closeAll() {
+  for (const d of handles.values()) d.close();
+  handles.clear();
 }
 
 function initDb() {
-  const d = getDb();
+  if (!requireContext) getDb();
+}
+
+function applySchema(d) {
 
   d.exec(`
     CREATE TABLE IF NOT EXISTS stocks (
@@ -160,4 +197,4 @@ function initDb() {
   d.exec('CREATE INDEX IF NOT EXISTS idx_transactions_import_batch ON transactions(import_batch_id)');
 }
 
-module.exports = { getDb, initDb };
+module.exports = { getDb, initDb, openDb, runWithDb, currentDbFile, setRequireContext, closeAll };

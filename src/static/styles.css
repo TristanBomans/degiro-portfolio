@@ -4629,3 +4629,86 @@ html.dark .dialog {
     animation: none;
   }
 }
+
+/* ─── Sign-in gate (static/auth.js) ─────────────────────────────────── */
+html.auth-gated,
+html.auth-gated body {
+  overflow: hidden;
+}
+
+.auth-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--background);
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  width: min(100%, 26rem);
+  text-align: center;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.auth-title {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.auth-text,
+.auth-hint {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.auth-hint {
+  font-size: 0.8125rem;
+}
+
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.auth-signin {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 20rem;
+}
+
+.auth-loading {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 2rem auto;
+  border: 2px solid var(--border);
+  border-top-color: var(--foreground);
+  border-radius: 50%;
+  animation: auth-spin 0.8s linear infinite;
+}
+
+@keyframes auth-spin {
+  to { transform: rotate(360deg); }
+}
