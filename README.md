@@ -43,6 +43,14 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The SQLite database is stored in `./data`.
 
+```bash
+npm test
+```
+
+Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax.
+
+The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `12-app.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
+
 ## Docker
 
 Build the image from this repository:

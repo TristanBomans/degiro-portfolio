@@ -1,11 +1,12 @@
 {
   "name": "degiro-portfolio",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "DEGIRO portfolio tracking with a T3 Code design-language frontend",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "DEGIRO_PORTFOLIO_PORT=3000 DEGIRO_PORTFOLIO_DB_DIR=./data node --watch src/server.js"
+    "dev": "DEGIRO_PORTFOLIO_PORT=3000 DEGIRO_PORTFOLIO_DB_DIR=./data node --watch src/server.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0",

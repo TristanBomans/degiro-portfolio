@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
+const { appBundle } = require('./appBundle');
 const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
@@ -62,7 +63,10 @@ function redirectCanonicalOrigin(req, res, next) {
 
 app.use(redirectCanonicalOrigin);
 
-// Serve static files
+// Serve static files. The app script is joined from its parts (appBundle.js).
+app.get('/static/app.js', (_req, res) => {
+  res.type('application/javascript').set('Cache-Control', 'no-cache').send(appBundle());
+});
 app.use('/static', express.static(path.join(__dirname, 'static')));
 app.use(express.json());
 

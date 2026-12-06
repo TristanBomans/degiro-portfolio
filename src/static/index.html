@@ -111,7 +111,13 @@
           <div id="portfolio-content" style="display:none;">
             <div class="panel portfolio-panel">
               <div class="panel-body">
-                <div id="tt-header-display"></div>
+                <div class="portfolio-head">
+                  <div id="tt-header-display"></div>
+                  <div class="seg seg-compact change-mode portfolio-head-mode" id="header-change-mode" role="group" aria-label="Gains as">
+                    <button type="button" data-mode="pct" title="Gains in percent">%</button>
+                    <button type="button" data-mode="eur" title="Gains in euro">€</button>
+                  </div>
+                </div>
                 <div class="chart-shell">
                   <div class="chart-legend" id="graph-legend"></div>
                   <div class="chart-canvas-wrap" id="chart-canvas-wrap">
@@ -510,6 +516,17 @@
       </div>
       <div id="tax-sale-body"></div>
       <button class="btn btn-outline tax-sale-open" id="tax-sale-open" type="button" hidden>Open position</button>
+    </div>
+  </div>
+
+  <div class="overlay tax-overlay" id="flows-overlay">
+    <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="flows-title">
+      <div class="dialog-handle" aria-hidden="true"></div>
+      <div class="settings-head">
+        <h3 id="flows-title">Money in</h3>
+        <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div id="flows-body"></div>
     </div>
   </div>
 

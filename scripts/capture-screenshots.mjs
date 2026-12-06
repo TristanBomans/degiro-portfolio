@@ -4,11 +4,13 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'docs', 'screenshots');
 const STATIC = path.join(ROOT, 'src', 'static');
+const { buildAppBundle } = createRequire(import.meta.url)('../src/appBundle.js');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'demo-fixture.json'), 'utf8'));
 
 function json(res, body, status = 200) {
@@ -18,6 +20,7 @@ function json(res, body, status = 200) {
 function startMockServer() {
   const app = express();
   app.use(express.json());
+  app.get('/static/app.js', (_req, res) => res.type('application/javascript').send(buildAppBundle()));
   app.use('/static', express.static(STATIC));
   app.get('/', (_req, res) => res.sendFile(path.join(STATIC, 'index.html')));
   app.get('/manifest.json', (_req, res) => res.sendFile(path.join(STATIC, 'manifest.json')));

@@ -17,6 +17,7 @@
   --workspace-topbar-height: 52px;
   --sidebar-width: 240px;
   --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-smooth: cubic-bezier(0.4, 0, 0.2, 1);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -819,7 +820,8 @@ html.dark .brand-mark {
   opacity: 0.5;
 }
 
-.summary-item-value .cents {
+.summary-item-value .cents,
+.legend-stat-value .cents {
   font-size: 0.72em;
   opacity: 0.6;
 }
@@ -1743,10 +1745,6 @@ body.performance-overlay-open {
   contain: inline-size;
 }
 
-.performance-overlay.show.is-ready .performance-sheet {
-  animation: performance-sheet-in 180ms ease-out both;
-}
-
 .performance-overlay .panel-lot-detail {
   position: relative;
   top: auto;
@@ -1756,17 +1754,6 @@ body.performance-overlay-open {
 
 .performance-overlay .lot-chart-wrap {
   height: min(40dvh, 340px);
-}
-
-@keyframes performance-sheet-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .performance-sheet {
-    animation: none;
-  }
 }
 
 .panel-lot-detail {
@@ -3180,22 +3167,44 @@ html.dark .dialog {
     min-height: 3.35rem;
   }
 
+  .overlay {
+    background: rgb(0 0 0 / 45%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .overlay.show {
+    animation: mobile-backdrop-dim-in 320ms ease-out both;
+  }
+
+  .overlay.show.is-closing {
+    animation: mobile-backdrop-dim-out 280ms ease-in both;
+  }
+
   .overlay.show .dialog {
-    animation-name: mobile-dialog-in;
+    animation: mobile-dialog-in 460ms var(--sheet-ease) both;
   }
 
   .overlay.show.is-closing .dialog {
-    animation-name: mobile-dialog-out;
+    animation: mobile-dialog-out 280ms cubic-bezier(0.4, 0, 0.8, 0.6) both;
+  }
+
+  @keyframes mobile-backdrop-dim-in {
+    from { background-color: rgb(0 0 0 / 0); }
+  }
+
+  @keyframes mobile-backdrop-dim-out {
+    to { background-color: rgb(0 0 0 / 0); }
   }
 
   @keyframes mobile-dialog-in {
-    from { opacity: 0.7; transform: translateY(100%); }
-    to { opacity: 1; transform: translateY(0); }
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
   }
 
   @keyframes mobile-dialog-out {
-    from { opacity: 1; transform: translateY(0); }
-    to { opacity: 0.7; transform: translateY(100%); }
+    from { transform: translateY(0); }
+    to { transform: translateY(100%); }
   }
 
   .panel + .panel {
@@ -3505,31 +3514,32 @@ html.dark .dialog {
   .performance-overlay {
     padding: calc(env(safe-area-inset-top) + 0.6rem) 0 0;
     background: rgb(0 0 0 / 45%);
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
+  /* The sheet keeps its height and its header; only its body scrolls. */
   .performance-overlay.show {
     display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
 
   .performance-sheet {
     position: relative;
     right: 0;
     left: 0;
-    flex: none;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
     width: auto;
     max-width: none;
-    margin: auto 0 0;
+    margin: 0;
     overflow: clip;
     border-radius: 16px 16px 0 0;
-    animation: none;
+    box-shadow: 0 -12px 40px -12px rgb(0 0 0 / 35%);
     will-change: transform;
-  }
-
-  .performance-overlay.show.is-ready .performance-sheet {
-    animation: none;
   }
 
   /* Grab handle; the sticky header below it is the drag area. */
@@ -3548,23 +3558,29 @@ html.dark .dialog {
   }
 
   .performance-overlay .panel-lot-detail {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
 
   .performance-overlay .panel-header {
-    position: sticky;
-    top: 0;
+    position: relative;
+    flex: none;
     z-index: 2;
     padding-top: 1rem;
-    background: color-mix(in srgb, var(--card) 90%, transparent);
-    -webkit-backdrop-filter: blur(14px) saturate(120%);
-    backdrop-filter: blur(14px) saturate(120%);
+    background: var(--card);
     touch-action: none;
   }
 
   .performance-overlay .panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
 
@@ -4325,4 +4341,291 @@ html.dark .dialog {
   flex-direction: initial;
   gap: 0;
   place-items: center;
+}
+
+/* The legend under the header: three equal columns, one per chart mark. */
+.legend-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  max-width: 34rem;
+}
+
+.legend-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.1rem 0.9rem;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.legend-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.legend-stat:disabled {
+  cursor: default;
+}
+
+.legend-stat .summary-item-label .legend-swatch {
+  width: 1.05rem;
+}
+
+.legend-stat-value {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-stat-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.legend-stat-flow .legend-stat-sub {
+  color: var(--muted-foreground);
+  font-weight: 550;
+}
+
+.legend-stat-flow .legend-stat-sub svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.legend-stat-flow:not(:disabled):hover .legend-stat-sub {
+  color: var(--foreground);
+}
+
+.legend-stat-flow:disabled .legend-stat-value {
+  color: var(--muted-foreground);
+}
+
+.legend-stat .summary-item-label .legend-swatch.added {
+  width: 3px;
+  height: 0.65rem;
+  border: 0;
+  border-radius: 1.5px 1.5px 0 0;
+  background: var(--success);
+}
+
+@media (max-width: 860px) {
+  .legend-stats {
+    max-width: none;
+  }
+
+  .legend-stat {
+    padding: 0.05rem 0.6rem;
+  }
+
+  .legend-stat .summary-item-label .legend-swatch {
+    width: 0.75rem;
+  }
+
+  .legend-stat-value {
+    font-size: 0.875rem;
+  }
+
+  .legend-stat-sub {
+    font-size: 0.6875rem;
+  }
+}
+
+.flows-split {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.flows-kicker {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.flows-kicker span:last-child {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.flows-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flows-row small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.flows-in {
+  color: var(--success);
+}
+
+.flows-out {
+  color: var(--muted-foreground);
+}
+
+.flows-note {
+  margin: 0.9rem 0.15rem 0;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.flows-row > span:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.flows-row .flows-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  -webkit-line-clamp: unset;
+}
+
+.flows-line span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flows-line span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.flows-tag {
+  margin-left: 0.45rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 14%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-style: normal;
+  font-weight: 600;
+  vertical-align: 0.1em;
+}
+
+.flows-row .tax-num {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.flows-net {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+
+/* A change still being worked out: a quiet bar where the figures go. */
+.summary-pending {
+  display: inline-block;
+  width: 7.5rem;
+  height: 0.7em;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--muted) 0%, color-mix(in srgb, var(--muted-foreground) 18%, var(--muted)) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  animation: pending-sweep 1.2s linear infinite;
+}
+
+@keyframes pending-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* The %/€ switch sits beside the value: it sets how Invested, Open and the
+   positions below show their gains. */
+.portfolio-head {
+  position: relative;
+}
+
+.seg.portfolio-head-mode {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+@media (max-width: 860px) {
+  .seg.portfolio-head-mode {
+    right: 0.75rem;
+  }
+}
+
+/* "added €…" in a month row opens that month's money-in list. */
+.history-added-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: -0.2rem -0.35rem;
+  padding: 0.2rem 0.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.history-added-link i {
+  width: 3px;
+  height: 0.6rem;
+  border-radius: 1.5px 1.5px 0 0;
+  background: var(--success);
+}
+
+.history-added-link:hover,
+.history-added-link:focus-visible {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--foreground);
+}
+
+/* Position chart loading: a faint ridge sweeps across where the line goes. */
+.lot-chart-wrap.is-loading::after {
+  position: absolute;
+  inset: 18% 0.75rem 14% 3rem;
+  border-radius: 0.75rem;
+  background:
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--primary) 10%, transparent) 50%, transparent 100%) 0 0 / 50% 100% no-repeat,
+    linear-gradient(180deg, color-mix(in srgb, var(--primary) 6%, transparent), transparent);
+  animation: chart-loading-sweep 1.3s ease-in-out infinite;
+  content: "";
+  pointer-events: none;
+}
+
+@keyframes chart-loading-sweep {
+  from { background-position: -100% 0, 0 0; }
+  to { background-position: 200% 0, 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lot-chart-wrap.is-loading::after {
+    animation: none;
+  }
 }
