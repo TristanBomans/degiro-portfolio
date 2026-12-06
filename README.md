@@ -8,11 +8,9 @@ Screenshots below use **sample data** (fictional holdings, amounts unrelated to 
 
 ## Desktop
 
-![Overview](docs/screenshots/desktop-overview.png)
+![Portfolio](docs/screenshots/desktop-portfolio.png)
 
-![Graph](docs/screenshots/desktop-graph.png)
-
-![Performance](docs/screenshots/desktop-performance.png)
+![Position](docs/screenshots/desktop-position.png)
 
 ![History](docs/screenshots/desktop-history.png)
 
@@ -20,11 +18,9 @@ Screenshots below use **sample data** (fictional holdings, amounts unrelated to 
 
 ## Mobile
 
-<p><img src="docs/screenshots/mobile-overview.png" alt="Mobile overview" width="360"></p>
+<p><img src="docs/screenshots/mobile-portfolio.png" alt="Mobile portfolio" width="360"></p>
 
-<p><img src="docs/screenshots/mobile-graph.png" alt="Mobile graph" width="360"></p>
-
-<p><img src="docs/screenshots/mobile-performance.png" alt="Mobile performance" width="360"></p>
+<p><img src="docs/screenshots/mobile-position.png" alt="Mobile position" width="360"></p>
 
 <p><img src="docs/screenshots/mobile-history.png" alt="Mobile history" width="360"></p>
 

@@ -87,27 +87,42 @@ function sleep(ms) {
 async function waitReady(page) {
   await page.waitForFunction(() => {
     const loading = document.getElementById('loading');
-    const overview = document.getElementById('overview-content');
-    return loading && loading.style.display === 'none' && overview && overview.style.display === 'block';
+    const portfolio = document.getElementById('portfolio-content');
+    return loading && loading.style.display === 'none' && portfolio && portfolio.style.display === 'block';
   }, { timeout: 15000 });
   await sleep(250);
 }
 
+// Phones navigate through the tab bar and its More sheet, wider screens
+// through the sidebar.
 async function openView(page, name) {
-  if (await page.locator('#menu-btn').isVisible()) {
-    await page.locator('#menu-btn').click();
-    await sleep(200);
+  const tab = page.locator(`.mobile-tab[data-view="${name}"]`);
+  if (await tab.isVisible()) {
+    await tab.click();
+  } else if (await page.locator('#mobile-more-btn').isVisible()) {
+    await page.locator('#mobile-more-btn').click();
+    await page.locator(`.mobile-more-item[data-view="${name}"]`).click();
+  } else {
+    if (await page.locator('#menu-btn').isVisible()) {
+      await page.locator('#menu-btn').click();
+      await sleep(200);
+    }
+    await page.locator(`.nav-item[data-view="${name}"]`).click();
   }
-  await page.locator(`.nav-item[data-view="${name}"]`).click();
   await sleep(350);
 }
 
 async function openScan(page) {
-  if (await page.locator('#menu-btn').isVisible()) {
-    await page.locator('#menu-btn').click();
-    await sleep(200);
+  if (await page.locator('#mobile-more-btn').isVisible()) {
+    await page.locator('#mobile-more-btn').click();
+    await page.locator('#mobile-scan-btn').click();
+  } else {
+    if (await page.locator('#menu-btn').isVisible()) {
+      await page.locator('#menu-btn').click();
+      await sleep(200);
+    }
+    await page.locator('#sidebar-scan-btn').click();
   }
-  await page.locator('#sidebar-scan-btn').click();
   await page.waitForSelector('#scan-overlay.show .dialog-scan', { timeout: 15000 });
   await sleep(200);
 }
@@ -120,18 +135,16 @@ async function shot(page, name) {
 
 async function capture(page, prefix) {
   await waitReady(page);
-  await shot(page, `${prefix}-overview`);
-
-  await openView(page, 'graph');
   await page.locator('#chart-range-selector [data-range="MAX"]').click();
-  await sleep(400);
-  await shot(page, `${prefix}-graph`);
-
-  await openView(page, 'performance');
-  await page.locator(`[data-perf-select="${fixture.featuredKey}"]`).click();
-  await page.waitForSelector('#lot-chart-block:not([hidden])');
   await sleep(500);
-  await shot(page, `${prefix}-performance`);
+  await shot(page, `${prefix}-portfolio`);
+
+  await page.locator(`#positions-list [data-perf-key="${fixture.featuredKey}"]`).click();
+  await page.waitForSelector('#performance-overlay.show.is-ready');
+  await sleep(600);
+  await shot(page, `${prefix}-position`);
+  await page.keyboard.press('Escape');
+  await sleep(400);
 
   await openView(page, 'history');
   await sleep(250);
@@ -150,7 +163,10 @@ async function capture(page, prefix) {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const { server, url } = await startMockServer();
-  const browser = await chromium.launch({ args: ['--disable-lcd-text'] });
+  const browser = await chromium.launch({
+    args: ['--disable-lcd-text'],
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
   try {
     const desktop = await browser.newContext({
       viewport: { width: 1440, height: 900 },
