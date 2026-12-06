@@ -100,6 +100,13 @@ if (accountsEnabled) {
   });
   app.use('/api', clerkMiddleware(config.PUBLIC_URL ? { authorizedParties: [new URL(config.PUBLIC_URL).origin] } : {}));
   app.use('/api', accountGate.gate);
+  // Invite-only: logins that never got a portfolio are removed after a day.
+  const { pruneStrangers } = require('./strangers');
+  const pruneJob = () => pruneStrangers({ clerk: clerkClient, accounts })
+    .then((removed) => removed.length && console.log(`[Accounts] Removed ${removed.length} login(s) without a portfolio`))
+    .catch((err) => console.error('[Accounts] Prune failed:', err.message));
+  setInterval(pruneJob, 6 * 60 * 60 * 1000).unref();
+  setTimeout(pruneJob, 60 * 1000).unref();
   accountGate.accountRoutes(app, {
     getUserLabel: async (userId) => {
       const user = await clerkClient.users.getUser(userId);

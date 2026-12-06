@@ -157,3 +157,36 @@ test('a claim link works through the API for a signed-in user', async (t) => {
   const again = await call('/api/account/claim', { user: 'user_other', body: { token } });
   assert.equal(again.body.error, 'claim_used');
 });
+
+test('logins without a portfolio are removed after a day; owners never', async () => {
+  const { pruneStrangers, DAY_MS } = require('../src/strangers');
+  const accounts = openAccounts(tempDir());
+  accounts.add({ id: 'owned' });
+  accounts.claim(accounts.createClaimLink('owned'), { userId: 'user_owner' });
+
+  const now = 10 * DAY_MS;
+  const users = [
+    { id: 'user_owner', createdAt: 0 },
+    { id: 'user_old_stranger', createdAt: now - 2 * DAY_MS, primaryEmailAddress: { emailAddress: 'x@example.com' } },
+    { id: 'user_new_stranger', createdAt: now - 60 * 1000 },
+  ];
+  const deleted = [];
+  const clerk = {
+    users: {
+      getUserList: async ({ offset }) => ({ data: offset ? [] : users }),
+      deleteUser: async (id) => { deleted.push(id); },
+    },
+  };
+
+  const preview = await pruneStrangers({ clerk, accounts, now, dryRun: true });
+  assert.deepEqual(plainIds(preview), ['user_old_stranger']);
+  assert.deepEqual(deleted, []);
+
+  await pruneStrangers({ clerk, accounts, now });
+  assert.deepEqual(deleted, ['user_old_stranger']);
+  accounts.close();
+});
+
+function plainIds(list) {
+  return list.map((u) => u.id);
+}

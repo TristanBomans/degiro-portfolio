@@ -55,14 +55,16 @@ The browser app has no build step. Its script is written as ordered parts in `sr
 
 Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` and the app asks for a login (Google or Apple, through [Clerk](https://clerk.com)). Each account has its own database in the data folder (`accounts/<id>.db`), and the registry is `accounts.db`. Without the keys the app serves its single database, as before.
 
-Accounts are made on the server, and someone takes one over by opening its link while signed in:
+The app is invite-only: a portfolio exists only when it is made on the server, and someone takes it over by opening its link while signed in. Anyone can sign in at Clerk, but a login without a portfolio sees nothing, and such logins are removed after a day.
 
 ```bash
+docker exec degiro-portfolio node src/accountsCli.js invite <id> --name "Name"        # new portfolio + its invite link
 docker exec degiro-portfolio node src/accountsCli.js add <id> --name "Name"           # a new, empty portfolio
 docker exec degiro-portfolio node src/accountsCli.js add <id> --db degiro_portfolio.db # adopt an existing database
 docker exec degiro-portfolio node src/accountsCli.js link <id>                        # claim link, valid 14 days, single use
 docker exec degiro-portfolio node src/accountsCli.js vpn <id> on                      # only over the VPN
 docker exec degiro-portfolio node src/accountsCli.js list
+docker exec degiro-portfolio node src/accountsCli.js prune --dry-run                  # logins without a portfolio
 ```
 
 A VPN-only account answers only to requests the reverse proxy marks with `X-Portfolio-Entry: tailnet` (the header and value are set with `DEGIRO_PORTFOLIO_VPN_HEADER` and `DEGIRO_PORTFOLIO_VPN_HEADER_VALUE`). The proxy must set it itself on its VPN listener and overwrite it everywhere else, and the container must not be reachable any other way.

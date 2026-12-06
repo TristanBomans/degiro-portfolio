@@ -3,12 +3,15 @@
  * Manage accounts from the server:
  *   docker exec degiro-portfolio node src/accountsCli.js <command>
  *
+ *   invite <id> --name "Name" [--vpn-only]
+ *                             a new, empty portfolio and the link to take it over
  *   list
  *   add <id> [--name "Name"] [--db <file>] [--vpn-only]
  *        --db adopts an existing portfolio file (relative to the data folder)
  *   link <id>                 a claim link: open it, sign in, and the account is yours
  *   vpn <id> on|off           allow the account only over the VPN, or everywhere
  *   release <id>              detach the owner (then send a new link)
+ *   prune [--dry-run]         remove Clerk logins that own no portfolio (older than a day)
  */
 const { config } = require('./config');
 const { openAccounts } = require('./accounts');
@@ -19,6 +22,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--vpn-only') flags.vpnOnly = true;
+    else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--name') flags.name = argv[++i];
     else if (a === '--db') flags.db = argv[++i];
     else args.push(a);
@@ -31,7 +35,12 @@ function describe(a) {
   return `${a.id.padEnd(12)} ${a.name.padEnd(16)} ${a.vpnOnly ? 'vpn-only ' : 'anywhere '} ${owner}  (${a.dbFile})`;
 }
 
-function main() {
+function claimUrl(token) {
+  const base = config.PUBLIC_URL || `http://localhost:${config.PORT}`;
+  return new URL(`/claim/${token}`, base).toString();
+}
+
+async function main() {
   const { args: [command, id, value], flags } = parse(process.argv.slice(2));
   const accounts = openAccounts(config.DB_DIR);
   try {
@@ -42,10 +51,22 @@ function main() {
       case 'add':
         console.log(describe(accounts.add({ id, name: flags.name, dbFile: flags.db, vpnOnly: flags.vpnOnly })));
         break;
-      case 'link': {
-        const token = accounts.createClaimLink(id);
-        const base = config.PUBLIC_URL || `http://localhost:${config.PORT}`;
-        console.log(new URL(`/claim/${token}`, base).toString());
+      case 'invite': {
+        accounts.add({ id, name: flags.name, vpnOnly: flags.vpnOnly });
+        console.log(claimUrl(accounts.createClaimLink(id)));
+        break;
+      }
+      case 'link':
+        console.log(claimUrl(accounts.createClaimLink(id)));
+        break;
+      case 'prune': {
+        if (!config.CLERK_SECRET_KEY) throw new Error('No CLERK_SECRET_KEY: accounts are off');
+        const { createClerkClient } = require('@clerk/express');
+        const { pruneStrangers } = require('./strangers');
+        const clerk = createClerkClient({ secretKey: config.CLERK_SECRET_KEY });
+        const removed = await pruneStrangers({ clerk, accounts, dryRun: flags.dryRun });
+        for (const u of removed) console.log(`${flags.dryRun ? 'would remove' : 'removed'} ${u.label || u.id}`);
+        if (!removed.length) console.log('No logins without a portfolio.');
         break;
       }
       case 'vpn':
@@ -56,7 +77,7 @@ function main() {
         console.log(describe(accounts.release(id)));
         break;
       default:
-        console.log('Commands: list | add <id> [--name N] [--db file] [--vpn-only] | link <id> | vpn <id> on|off | release <id>');
+        console.log('Commands: invite <id> --name N [--vpn-only] | list | add <id> [--name N] [--db file] [--vpn-only] | link <id> | vpn <id> on|off | release <id> | prune [--dry-run]');
         process.exitCode = command ? 1 : 0;
     }
   } catch (err) {
