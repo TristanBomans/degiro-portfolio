@@ -5015,8 +5015,10 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-amount], 
 }
 
 @media (max-width: 860px) {
+  /* .main has no padding on phones (panels run edge to edge); these cards
+     float, so they keep room from the top bar, the sides and the tab bar. */
   .bp {
-    padding: 0 0.75rem;
+    padding: 0.85rem max(0.85rem, env(safe-area-inset-right)) 1.5rem max(0.85rem, env(safe-area-inset-left));
   }
 }
 
