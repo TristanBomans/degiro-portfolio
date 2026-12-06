@@ -30,6 +30,10 @@ const ISIN_TICKER_OVERRIDES = {
   IE00B4L5Y983: 'IWDA.AS',
   IE00B53SZB19: 'SXRV.DE',
   IE0008470928: 'EUN1.DE',
+  IE00BF4RFH31: 'IUSN.DE',
+  IE00B4K48X80: 'IMAE.AS',
+  BE0003764785: 'ACKB.BR',
+  BE0003717312: 'SOF.BR',
 };
 
 const EUROPEAN_SUFFIX_PRIORITY = ['.AS', '.DE', '.PA', '.MI', '.BR', '.SW'];
@@ -93,6 +97,12 @@ async function resolveTickerForStock(isin, name, currency) {
   }
 
   try {
+    // Saxo reports carry no ISIN: those stocks are keyed by name.
+    if (isin.startsWith('SAXO:')) {
+      const ticker = pickTicker((await searchYahoo(name || isin.slice(5)))?.quotes || [], currency);
+      cache.set(cacheKey, ticker);
+      return ticker;
+    }
     const result = await searchYahoo(isin);
     if (!result?.quotes?.length) {
       const ticker = name ? pickTicker((await searchYahoo(name))?.quotes || [], currency) : null;

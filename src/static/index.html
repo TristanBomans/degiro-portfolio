@@ -109,8 +109,8 @@
         <section class="view active" id="view-portfolio">
           <div class="empty-state" id="empty-state" style="display:none;">
             <div class="empty-card">
-              <h2>Bring your DEGIRO history in.</h2>
-              <p>Upload a transactions export. The graph, positions and returns follow from there.</p>
+              <h2>Bring your broker history in.</h2>
+              <p>Upload a DEGIRO Excel or a Saxo PDF transaction report. The graph, positions and returns follow from there.</p>
               <div class="empty-actions">
                 <button class="btn btn-primary" id="empty-upload-tx" type="button">Upload transactions</button>
               </div>
@@ -340,7 +340,7 @@
     </div>
   </div>
 
-  <input type="file" id="file-input" accept=".xlsx,.xls" hidden>
+  <input type="file" id="file-input" accept=".xlsx,.xls,.pdf" hidden>
 
   <div class="toast" id="toast"></div>
   <div class="progress-toast" id="progress-toast">
@@ -469,7 +469,7 @@
             </button>
             <button class="settings-row" id="upload-tx-btn" type="button">
               <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
-              <span><strong>Import Excel export</strong><small>Replaces all transactions with a DEGIRO export</small></span>
+              <span><strong>Import a broker export</strong><small>DEGIRO Excel replaces all, a Saxo PDF report adds</small></span>
               <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
             </button>
             <button class="settings-row settings-row-danger" id="purge-btn" type="button">

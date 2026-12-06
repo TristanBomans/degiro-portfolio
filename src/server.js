@@ -15,7 +15,7 @@ const { openAccounts } = require('./accounts');
 const { createAccountGate, createNetworkCheck } = require('./auth');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuote, persistManualLivePriceSnapshot } = require('./priceFetcher');
-const { processTransactionFile, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch } = require('./importData');
+const { processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch } = require('./importData');
 const gmail = require('./gmail');
 const { parseConfirmationEmail } = require('./parseConfirmationEmail');
 
@@ -1395,6 +1395,7 @@ app.get('/api/holdings', (req, res) => {
         symbol: h.symbol,
         name: h.name,
         isin: h.isin,
+        broker: h.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO',
         currency,
         degiro_currency: h.currency,
         shares: h.total_qty,
@@ -1953,8 +1954,9 @@ app.post('/api/upload-transactions', uploadFile, async (req, res) => {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
 
     const filename = req.file.originalname.toLowerCase();
+    if (filename.endsWith('.pdf')) return importSaxoReport(req, res);
     if (!filename.match(/\.(xlsx|xls)$/)) {
-      return res.status(400).json({ success: false, message: 'Please upload a DEGIRO Excel file (.xlsx or .xls)' });
+      return res.status(400).json({ success: false, message: 'Please upload a DEGIRO Excel file (.xlsx or .xls) or a Saxo transaction report (.pdf)' });
     }
     const db = getDb();
 
@@ -2001,6 +2003,33 @@ app.post('/api/upload-transactions', uploadFile, async (req, res) => {
     res.status(500).json({ success: false, message: `Error processing file: ${err.message}` });
   }
 });
+
+// Saxo adds to what is there (DEGIRO stays), so no purge first.
+async function importSaxoReport(req, res) {
+  const { newTransactions, updatedStocks, stockIdsToFetch, newMovements, skipped } = await processSaxoPdf(req.file.buffer);
+  const totalPrices = await fetchPricesForStocks(stockIdsToFetch);
+  await ensureIndexPrices();
+  const parts = [`${newTransactions} new Saxo ${newTransactions === 1 ? 'trade' : 'trades'}`];
+  if (newMovements) parts.push(`${newMovements} ${newMovements === 1 ? 'deposit' : 'deposits and withdrawals'}`);
+  if (updatedStocks) parts.push(`${updatedStocks} new ${updatedStocks === 1 ? 'product' : 'products'}`);
+  if (totalPrices) parts.push(`${totalPrices} price records`);
+  let message = `Imported ${parts.join(', ')}`;
+  if (skipped.length) message += ` (skipped ${skipped.length} other ${skipped.length === 1 ? 'row' : 'rows'})`;
+  res.json({ success: true, message, newTransactions, newMovements, skipped });
+}
+
+async function ensureIndexPrices() {
+  const db = getDb();
+  for (const [symbol, name] of Object.entries(config.INDICES)) {
+    let index = db.prepare('SELECT * FROM indices WHERE symbol = ?').get(symbol);
+    if (!index) {
+      db.prepare('INSERT INTO indices (symbol, name) VALUES (?, ?)').run(symbol, name);
+      index = db.prepare('SELECT * FROM indices WHERE symbol = ?').get(symbol);
+    }
+    const existingCount = db.prepare('SELECT COUNT(*) as cnt FROM index_prices WHERE index_id = ?').get(index.id);
+    if (existingCount.cnt === 0) await fetchIndexPrices(symbol, index.id, '5y');
+  }
+}
 
 async function fetchPricesForStocks(stockIds) {
   const db = getDb();

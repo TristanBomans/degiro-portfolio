@@ -51,7 +51,7 @@
   }
 
   function brokerOf(h) {
-    return h.is_manual ? (h.broker || h.exchange || 'Other broker') : 'DEGIRO';
+    return h.is_manual ? (h.broker || h.exchange || 'Other broker') : (h.broker || 'DEGIRO');
   }
 
   // Yahoo tickers tie a DEGIRO position to the same fund held elsewhere.

@@ -110,3 +110,5 @@ The app listens on port `8000` inside the container. Persist the SQLite database
 1. In DEGIRO: Reports → Transactions → export Excel → **Upload transactions**
 2. In DEGIRO: Reports → Account statement → export Excel → **Upload account statement**
 3. Optional: connect a mailbox in Settings and **Scan mail** to add confirmation fills without wiping history
+
+Saxo: in SaxoTrader, Reports → Transactions, pick the whole period and save it as PDF, then upload that PDF the same way. Trades and deposits are added next to what is there, and uploading a newer full report later only adds what is new. Every day in the report must add up to its total or nothing is imported. Saxo prints names, no ISINs: known funds and shares map to their ISIN in `src/saxo.js`, others get a ticker from a name search.

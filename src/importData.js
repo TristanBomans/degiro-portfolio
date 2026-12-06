@@ -6,6 +6,7 @@ const { getDb } = require('./database');
 const { config, col } = require('./config');
 const { parseConfirmationEmail, validateConfirmationRow } = require('./parseConfirmationEmail');
 const { getTickerForStock } = require('./tickerResolver');
+const { parseSaxoPdf, saxoTradesToCanonical } = require('./saxo');
 
 /**
  * Normalize DEGIRO column headers to canonical names by position.
@@ -370,6 +371,41 @@ async function processConfirmationEmail(buffer, filename) {
 }
 
 /**
+ * A Saxo transaction report (PDF): trades join the portfolio and deposits
+ * the cash movements. Nothing is wiped, and what is already there is
+ * skipped, so the latest full report can be uploaded each time.
+ */
+async function processSaxoPdf(buffer) {
+  return importSaxoReport(await parseSaxoPdf(buffer));
+}
+
+async function importSaxoReport({ trades, cash, skipped }) {
+  const result = await importCanonicalRows(saxoTradesToCanonical(trades, col));
+
+  const db = getDb();
+  const insert = db.prepare(`
+    INSERT INTO cash_movements (date, time, value_date, description, currency, amount, balance, type)
+    VALUES (?, '', ?, ?, 'EUR', ?, NULL, ?)
+  `);
+  const count = db.prepare('SELECT COUNT(*) AS n FROM cash_movements WHERE date = ? AND amount = ? AND description = ?');
+  // Two equal deposits on one day are two rows: keep as many as the report has.
+  const inReport = new Map();
+  let newMovements = 0;
+  db.transaction(() => {
+    for (const move of cash) {
+      const date = `${move.date}T00:00:00`;
+      const key = `${date}|${move.amount}|${move.description}`;
+      inReport.set(key, (inReport.get(key) || 0) + 1);
+      if (count.get(date, move.amount, move.description).n >= inReport.get(key)) continue;
+      insert.run(date, date, move.description, move.amount, move.amount < 0 ? 'withdrawal' : 'deposit');
+      newMovements++;
+    }
+  })();
+
+  return { ...result, newMovements, skipped };
+}
+
+/**
  * Descriptions that indicate deposits/withdrawals in DEGIRO account statements.
  */
 const CASH_MOVEMENT_PATTERNS = {
@@ -460,4 +496,4 @@ function processAccountFile(buffer) {
   return { newMovements, errors };
 }
 
-module.exports = { processTransactionFile, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };
+module.exports = { processTransactionFile, processSaxoPdf, importSaxoReport, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };
