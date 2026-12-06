@@ -36,6 +36,7 @@
       const resp = await fetch('/api/manual-holdings');
       const data = await resp.json();
       const holdings = data.holdings || [];
+      $('settings-value-brokers').textContent = holdings.length ? String(holdings.length) : 'None';
       if (!holdings.length) {
         container.innerHTML = '<div class="muted-empty">No other-broker holdings yet.</div>';
         return;
@@ -153,7 +154,6 @@
   }
 
   async function updateMarketData() {
-    closeOverlay('settings-overlay');
     state.uploadInProgress = true;
     showToast('Fetching latest market data…', true);
     try {

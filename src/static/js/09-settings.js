@@ -31,12 +31,75 @@
     overlay.dataset.closeTimer = String(timer);
   }
 
-  function openSettings() {
-    openOverlay('settings-overlay');
-    requestAnimationFrame(() => syncSegIndicator($('theme-mode')));
+  // Settings is a page with topics, each topic its own page, like iOS: the
+  // top bar takes the topic's title and a back button to the list.
+  function openSettings(page = null) {
+    setView('settings');
+    if (page) openSettingsPage(page);
+  }
+
+  function onSettingsShown() {
+    renderSettingsSummary();
     loadGmailStatus();
     loadMailImports();
     loadPushSettings();
+  }
+
+  function settingsPages() {
+    return [...document.querySelectorAll('#view-settings [data-settings-page]')];
+  }
+
+  function showSettingsPage(name, enterClass) {
+    for (const page of settingsPages()) {
+      const active = page.dataset.settingsPage === name;
+      page.hidden = !active;
+      page.classList.toggle('is-active', active);
+      page.classList.remove('settings-enter-forward', 'settings-enter-back');
+      if (active && enterClass && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        page.classList.add(enterClass);
+        page.addEventListener('animationend', () => page.classList.remove(enterClass), { once: true });
+      }
+    }
+  }
+
+  function openSettingsPage(name) {
+    const page = document.querySelector(`#view-settings [data-settings-page="${name}"]`);
+    if (!page || state.settingsPage === name) return;
+    if (!state.settingsPage) state.settingsRootScroll = window.scrollY;
+    state.settingsPage = name;
+    showSettingsPage(name, 'settings-enter-forward');
+    $('view-title').textContent = page.dataset.title;
+    $('view-subtitle').textContent = page.dataset.subtitle || '';
+    $('topbar-back-label').textContent = 'Settings';
+    $('topbar-back').hidden = false;
+    document.querySelector('.topbar').classList.add('has-back');
+    history.pushState({ ...(history.state && typeof history.state === 'object' ? history.state : {}), settingsPage: name }, '');
+    window.scrollTo({ top: 0 });
+    if (name === 'display') requestAnimationFrame(() => syncSegIndicator($('theme-mode')));
+    requestAnimationFrame(updateCompactHeader);
+  }
+
+  function closeSettingsPage({ fromHistory = false, animate = true } = {}) {
+    if (!state.settingsPage) return;
+    state.settingsPage = null;
+    showSettingsPage('root', animate ? 'settings-enter-back' : null);
+    $('view-title').textContent = VIEW_META.settings.title;
+    $('view-subtitle').textContent = VIEW_META.settings.subtitle;
+    $('topbar-back').hidden = true;
+    $('topbar-back-label').textContent = 'History';
+    document.querySelector('.topbar').classList.remove('has-back');
+    renderSettingsSummary();
+    if (!fromHistory && history.state?.settingsPage) history.back();
+    const top = state.settingsRootScroll || 0;
+    requestAnimationFrame(() => window.scrollTo({ top }));
+  }
+
+  // The values on the right of the topic rows, like iOS shows them.
+  function renderSettingsSummary() {
+    const theme = { system: 'Auto', light: 'Light', dark: 'Dark' }[themeMode()];
+    $('settings-value-display').textContent = state.hideAmounts ? `${theme} · Hidden` : theme;
+    $('settings-value-notify').textContent = pushState.active ? 'On' : 'Off';
+    $('settings-value-mailbox').textContent = $('gmail-account').hidden ? 'Off' : 'Connected';
   }
 
   async function loadMailImports() {
@@ -60,7 +123,6 @@
   }
 
   function undoMailImport(id, count) {
-    closeOverlay('settings-overlay');
     openConfirm(
       'Undo mail import',
       `Remove the ${count} ${count === 1 ? 'fill' : 'fills'} this import added? Scan mail again to add them back.`,
@@ -96,14 +158,14 @@
     const account = $('gmail-account');
     const scanBtn = $('gmail-scan-btn');
     const sidebarScan = $('sidebar-scan-btn');
-    const mobileScan = $('mobile-scan-btn');
+    const settingsScan = $('settings-scan-btn');
     const disconnectBtn = $('gmail-disconnect-btn');
 
     setup.hidden = Boolean(status.connected);
     account.hidden = !status.connected;
     scanBtn.hidden = !status.connected;
     if (sidebarScan) sidebarScan.hidden = !status.connected;
-    if (mobileScan) mobileScan.hidden = !status.connected;
+    settingsScan.hidden = !status.connected;
     disconnectBtn.hidden = !status.connected;
     $('mail-imports-block').hidden = !status.connected;
 
@@ -114,10 +176,12 @@
       $('gmail-scan-meta').textContent = status.lastScan
         ? `Last scan ${new Date(status.lastScan).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
         : 'Not scanned yet';
+      $('settings-scan-meta').textContent = $('gmail-scan-meta').textContent;
       copy.textContent = 'Scans add new DEGIRO confirmation fills without replacing history.';
     } else {
       copy.textContent = 'Gmail address plus an app password. The inbox is read over IMAP.';
     }
+    renderSettingsSummary();
   }
 
   async function saveGmailCredentials() {
@@ -167,7 +231,6 @@
 
   async function scanGmailConfirmations() {
     setSidebarOpen(false);
-    closeOverlay('settings-overlay');
     state.uploadInProgress = true;
     let current = 12;
     showProgress('Scanning mailbox confirmations…', current);
@@ -460,6 +523,7 @@
     const toggle = $('notify-toggle');
     toggle.checked = pushState.active;
     toggle.disabled = !support.ok || pushState.busy;
+    renderSettingsSummary();
     $('notify-row').classList.toggle('is-disabled', !support.ok);
     $('notify-test-btn').hidden = !pushState.active;
     const hint = $('notify-hint');

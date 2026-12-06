@@ -47,9 +47,10 @@
     if (!VIEW_META[name]) return;
     // Any other way out of a drill-down puts Portfolio back as it was.
     if (state.drill && !drill) leaveDrill();
+    // Leaving Settings, or tapping its tab again, goes back to its first page.
+    if (state.settingsPage && (name !== 'settings' || current === 'settings')) closeSettingsPage({ animate: current === name });
     if (current === name) {
       setSidebarOpen(false);
-      setMobileMoreOpen(false);
       return;
     }
     const direction = drill || VIEW_ORDER.indexOf(name) >= VIEW_ORDER.indexOf(current) ? 'forward' : 'back';
@@ -62,7 +63,6 @@
       document.querySelectorAll('.mobile-tab[data-view]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.view === navName);
       });
-      $('mobile-more-btn')?.classList.toggle('active', name === 'brokers');
       document.querySelectorAll('.view').forEach((view) => {
         view.classList.toggle('active', view.id === `view-${name}`);
       });
@@ -83,7 +83,7 @@
       activeView.addEventListener('animationend', () => activeView.classList.remove(enterClass), { once: true });
     }
     setSidebarOpen(false);
-    setMobileMoreOpen(false);
+    if (name === 'settings') onSettingsShown();
     if (name === 'portfolio') {
       requestAnimationFrame(() => valuationChart.draw());
     }

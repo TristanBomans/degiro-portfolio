@@ -142,25 +142,40 @@
   const ROLE_LABEL = { owner: 'Owner', full: 'Full access', viewer: 'View only' };
   const PERSON_ICON = '<svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>';
 
+  // Settings opens with who you are (like the Apple ID row on iOS); the
+  // account page behind it has sign-out and, for the owner, sharing.
   function accountSettings(account) {
-    // First in the settings body, so it gets the same insets as the rest.
-    const first = document.querySelector('#settings-overlay .settings-section');
-    if (!first || document.getElementById('settings-account')) return;
-    const section = document.createElement('section');
-    section.className = 'settings-section';
-    section.id = 'settings-account';
+    const slot = document.getElementById('settings-account-slot');
+    const page = document.getElementById('settings-account-page');
+    if (!slot || !page || page.childElementCount) return;
     const roleNote = account.role === 'owner' ? '' : ` · ${ROLE_LABEL[account.role]}`;
-    section.innerHTML = `
-      <div class="settings-kicker">Account</div>
-      <div class="settings-group">
-        <div class="settings-row settings-row-static">
-          ${PERSON_ICON}
-          <span><strong>${esc(userLabel())}</strong><small>${esc(account.name)}${roleNote}${account.vpn_only ? ' · VPN only' : ''}</small></span>
-          <button class="btn btn-ghost" type="button" id="settings-signout">Sign out</button>
+    const meta = `${esc(account.name)}${roleNote}${account.vpn_only ? ' · VPN only' : ''}`;
+    const initial = esc((clerk.user?.firstName || userLabel()).trim().charAt(0).toUpperCase() || '?');
+    slot.innerHTML = `
+      <section class="settings-section">
+        <div class="settings-group">
+          <button class="settings-row settings-nav settings-profile" type="button" data-settings-open="account">
+            <span class="settings-avatar" aria-hidden="true">${initial}</span>
+            <span><strong>${esc(userLabel())}</strong><small>${meta}${account.role === 'owner' ? ' · Sharing' : ''}</small></span>
+            <span class="settings-value"></span>
+            <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
         </div>
-      </div>
+      </section>`;
+    const section = document.createElement('div');
+    section.innerHTML = `
+      <section class="settings-section">
+        <div class="settings-group">
+          <div class="settings-row settings-row-static">
+            ${PERSON_ICON}
+            <span><strong>${esc(userLabel())}</strong><small>${meta}</small></span>
+            <button class="btn btn-ghost" type="button" id="settings-signout">Sign out</button>
+          </div>
+        </div>
+      </section>
       ${account.role === 'owner' ? `
-      <div class="settings-kicker share-kicker">Shared with</div>
+      <section class="settings-section">
+      <div class="settings-kicker">Shared with</div>
       <div class="settings-group">
         <div id="share-people"></div>
         <div class="settings-row settings-row-static">
@@ -177,10 +192,11 @@
           <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
         </button>
       </div>
-      <p class="settings-hint">View only sees everything but changes nothing. Full access can also import, scan mail and change settings.${account.vpn_only ? ' Everyone opens this portfolio over the VPN only.' : ''}</p>` : ''}`;
-    first.before(section);
-    section.querySelector('#settings-signout').addEventListener('click', () => clerk.signOut({ redirectUrl: '/' }));
-    if (account.role === 'owner') shareSettings(section);
+      <p class="settings-hint">View only sees everything but changes nothing. Full access can also import, scan mail and change settings.${account.vpn_only ? ' Everyone opens this portfolio over the VPN only.' : ''}</p>
+      </section>` : ''}`;
+    page.append(...section.children);
+    page.querySelector('#settings-signout').addEventListener('click', () => clerk.signOut({ redirectUrl: '/' }));
+    if (account.role === 'owner') shareSettings(page);
   }
 
   function shareSettings(section) {

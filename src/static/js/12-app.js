@@ -4,39 +4,11 @@
     if (backdrop) backdrop.hidden = !open;
   }
 
-  function setMobileMoreOpen(open) {
-    const menu = $('mobile-more');
-    const button = $('mobile-more-btn');
-    if (!menu || !button) return;
-    clearTimeout(Number(menu.dataset.closeTimer));
-    if (open) {
-      resetSheetSwipe(menu.querySelector('.mobile-more-sheet'));
-      menu.hidden = false;
-      menu.classList.remove('is-closing');
-    } else if (!menu.hidden && !menu.classList.contains('is-closing')) {
-      menu.classList.add('is-closing');
-      const timer = setTimeout(() => {
-        menu.hidden = true;
-        menu.classList.remove('is-closing');
-        resetSheetSwipe(menu.querySelector('.mobile-more-sheet'));
-        delete menu.dataset.closeTimer;
-      }, 190);
-      menu.dataset.closeTimer = String(timer);
-    }
-    menu.setAttribute('aria-hidden', String(!open));
-    button.setAttribute('aria-expanded', String(open));
-    button.classList.toggle('is-open', open);
-    document.body.classList.toggle('mobile-more-open', open);
-    if (open) {
-      requestAnimationFrame(() => menu.querySelector('.mobile-more-item:not([hidden])')?.focus({ preventScroll: true }));
-    }
-  }
-
   function bindTouchFeedback() {
     if (!window.matchMedia('(pointer: coarse)').matches) return;
     document.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') return;
-      const target = event.target.closest('.btn, .mobile-tab, .mobile-more-item, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
+      const target = event.target.closest('.btn, .mobile-tab, .settings-nav, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
       if (!target || target.matches(':disabled')) return;
       const rect = target.getBoundingClientRect();
       const ripple = document.createElement('span');
@@ -49,27 +21,20 @@
   }
 
   function bindEvents() {
-    document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view], .mobile-more-item[data-view]').forEach((btn) => {
+    document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => setView(btn.dataset.view));
     });
     $('menu-btn').addEventListener('click', () => {
       setSidebarOpen(!$('sidebar').classList.contains('open'));
     });
     $('sidebar-backdrop').addEventListener('click', () => setSidebarOpen(false));
-    $('mobile-more-btn').addEventListener('click', () => setMobileMoreOpen($('mobile-more').hidden));
-    $('mobile-more-backdrop').addEventListener('click', () => setMobileMoreOpen(false));
     $('theme-mode').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-theme-mode]');
       if (btn) setThemeMode(btn.dataset.themeMode);
     });
-    $('settings-btn').addEventListener('click', openSettings);
-    $('mobile-settings-btn').addEventListener('click', () => {
-      setMobileMoreOpen(false);
-      openSettings();
-    });
-    $('settings-close').addEventListener('click', () => closeOverlay('settings-overlay'));
-    $('settings-overlay').addEventListener('click', (e) => {
-      if (e.target === $('settings-overlay')) closeOverlay('settings-overlay');
+    $('view-settings').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-settings-open]');
+      if (row) openSettingsPage(row.dataset.settingsOpen);
     });
     $('gmail-save-credentials').addEventListener('click', saveGmailCredentials);
     $('mail-imports').addEventListener('click', (e) => {
@@ -81,10 +46,7 @@
     });
     $('gmail-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('sidebar-scan-btn').addEventListener('click', () => scanGmailConfirmations());
-    $('mobile-scan-btn').addEventListener('click', () => {
-      setMobileMoreOpen(false);
-      scanGmailConfirmations();
-    });
+    $('settings-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('gmail-disconnect-btn').addEventListener('click', async () => {
       try {
         const resp = await fetch('/api/gmail/disconnect', { method: 'POST' });
@@ -154,9 +116,16 @@
         closePerformanceOverlay({ fromHistory: true });
         return;
       }
+      if (state.settingsPage && !history.state?.settingsPage) {
+        closeSettingsPage({ fromHistory: true });
+        return;
+      }
       if (state.drill && !history.state?.drill) backFromDrill();
     });
-    $('topbar-back').addEventListener('click', () => backFromDrill());
+    $('topbar-back').addEventListener('click', () => {
+      if (state.settingsPage) closeSettingsPage();
+      else backFromDrill();
+    });
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-open-flows]')) openFlows();
     });
@@ -203,12 +172,11 @@
       }
     }));
     $('file-input').addEventListener('change', () => uploadFile($('file-input'), '/api/upload-transactions', 'Uploading transactions…'));
-    const clickUploadTx = () => { closeOverlay('settings-overlay'); $('file-input').click(); };
+    const clickUploadTx = () => $('file-input').click();
     $('upload-tx-btn').addEventListener('click', clickUploadTx);
     $('empty-upload-tx').addEventListener('click', clickUploadTx);
     $('update-market-btn').addEventListener('click', updateMarketData);
     $('purge-btn').addEventListener('click', () => {
-      closeOverlay('settings-overlay');
       openConfirm('Purge all data', 'This deletes stocks, transactions, prices, cash movements, and manual holdings.', 'Delete everything', purgeDatabase);
     });
     $('add-holding-btn').addEventListener('click', openManualModal);
@@ -239,11 +207,6 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (!$('mobile-more').hidden) {
-          setMobileMoreOpen(false);
-          $('mobile-more-btn').focus({ preventScroll: true });
-          return;
-        }
         const taxOverlay = TAX_OVERLAYS.find((id) => $(id).classList.contains('show'));
         if (taxOverlay && state.perfOverlayOpen) {
           closeOverlay(taxOverlay);
@@ -261,7 +224,10 @@
           setSidebarOpen(false);
           return;
         }
-        closeOverlay('settings-overlay');
+        if (state.settingsPage && !document.querySelector('.overlay.show')) {
+          closeSettingsPage();
+          return;
+        }
         closeOverlay('manual-overlay');
         closeOverlay('confirm-overlay');
         closeOverlay('scan-overlay');
@@ -284,6 +250,8 @@
     initTheme();
     syncHideAmountsControls();
     bindEvents();
+    // The mailbox status decides whether Scan mail shows, also before Settings opens.
+    loadGmailStatus();
     bindTaxEvents();
     bindPlanEvents();
     bindNotifyEvents();

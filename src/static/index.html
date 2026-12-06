@@ -20,7 +20,7 @@
         </div>
         <div class="brand-copy">
           <div class="brand-title">Portfolio</div>
-          <div class="brand-sub">DEGIRO history</div>
+          <div class="brand-sub">Your investments</div>
         </div>
       </div>
 
@@ -42,10 +42,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.75" cy="9.75" r=".9" fill="currentColor" stroke="none"/><circle cx="14.25" cy="14.25" r=".9" fill="currentColor" stroke="none"/></svg>
           Tax
         </button>
-        <button class="nav-item" data-view="brokers" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M3 19c.6-3 2.7-5 5-5s4.4 2 5 5M13 19c.6-3 2.7-5 5-5"/></svg>
-          Other brokers
-        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -53,7 +49,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
           Scan mail
         </button>
-        <button class="nav-item" id="settings-btn" type="button">
+        <button class="nav-item" id="settings-btn" data-view="settings" type="button">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
           Settings
         </button>
@@ -239,16 +235,194 @@
           </div>
         </section>
 
-        <section class="view" id="view-brokers">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <div class="panel-kicker">Manual</div>
-                <h2>Other brokers</h2>
+        <section class="view" id="view-settings">
+          <div class="settings-view">
+          <div class="settings-page is-active" data-settings-page="root">
+            <div id="settings-account-slot"></div>
+            <section class="settings-section" aria-labelledby="settings-import-title">
+              <div class="settings-kicker" id="settings-import-title">Import</div>
+              <div class="settings-group">
+                <button class="settings-row settings-nav" id="upload-tx-btn" type="button">
+                  <span class="settings-tile" style="--tile: var(--primary)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg></span>
+                  <span><strong>Upload transactions</strong><small>DEGIRO Excel or Saxo PDF report</small></span>
+                  <span class="settings-value"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-nav" id="settings-scan-btn" type="button" hidden>
+                  <span class="settings-tile" style="--tile: #0ea5e9" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></span>
+                  <span><strong>Scan mail</strong><small id="settings-scan-meta">New DEGIRO confirmations</small></span>
+                  <span class="settings-value"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
               </div>
-              <button class="btn btn-primary" id="add-holding-btn" type="button">Add holding</button>
-            </div>
-            <div class="panel-body" id="other-brokers-content"></div>
+            </section>
+            <section class="settings-section" aria-label="App">
+              <div class="settings-group">
+                <button class="settings-row settings-nav" type="button" data-settings-open="display">
+                  <span class="settings-tile" style="--tile: #6366f1" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></span>
+                  <span><strong>Display</strong></span>
+                  <span class="settings-value" id="settings-value-display"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-nav" type="button" data-settings-open="notify">
+                  <span class="settings-tile" style="--tile: #ef4444" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
+                  <span><strong>Notifications</strong></span>
+                  <span class="settings-value" id="settings-value-notify"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-nav" type="button" data-settings-open="mailbox">
+                  <span class="settings-tile" style="--tile: #0ea5e9" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg></span>
+                  <span><strong>Mailbox</strong></span>
+                  <span class="settings-value" id="settings-value-mailbox"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+            </section>
+            <section class="settings-section" aria-label="Portfolio data">
+              <div class="settings-group">
+                <button class="settings-row settings-nav" type="button" data-settings-open="brokers">
+                  <span class="settings-tile" style="--tile: #10b981" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+                  <span><strong>Other brokers</strong></span>
+                  <span class="settings-value" id="settings-value-brokers"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-nav" type="button" data-settings-open="data">
+                  <span class="settings-tile" style="--tile: #71717a" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v6.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V5.5"/><path d="M4.5 12v6.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V12"/></svg></span>
+                  <span><strong>Data and prices</strong></span>
+                  <span class="settings-value" id="settings-value-data"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="display" data-subtitle="Appearance and amounts" data-title="Display" hidden>
+            <section class="settings-section">
+              <div class="settings-group">
+                <div class="settings-row settings-row-static">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>
+                  <span><strong>Appearance</strong><small>Auto follows your device</small></span>
+                  <div class="seg seg-compact" id="theme-mode" role="group" aria-label="Appearance">
+                    <button type="button" data-theme-mode="system">Auto</button>
+                    <button type="button" data-theme-mode="light">Light</button>
+                    <button type="button" data-theme-mode="dark">Dark</button>
+                  </div>
+                </div>
+                <label class="settings-row">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.2 3.9M6.6 6.6A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.1-.9"/></svg>
+                  <span><strong>Hide amounts</strong><small>Show percentages only, also from the eye at the top</small></span>
+                  <input class="settings-switch" type="checkbox" id="hide-amounts" role="switch">
+                </label>
+              </div>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="notify" data-subtitle="Alerts on this phone" data-title="Notifications" hidden>
+            <section class="settings-section" id="notify-block">
+              <div class="settings-group">
+                <label class="settings-row" id="notify-row">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                  <span><strong>On this phone</strong><small id="notify-meta">Big days, your week, new fills</small></span>
+                  <input class="settings-switch" type="checkbox" id="notify-toggle" role="switch">
+                </label>
+                <button class="settings-row" id="notify-test-btn" type="button" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
+                  <span><strong>Send a test</strong><small>Check that this phone gets it</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+              <p class="settings-hint" id="notify-hint">Percentages only, never amounts on your lock screen.</p>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="mailbox" data-subtitle="DEGIRO confirmations by mail" data-title="Mailbox" hidden>
+            <section class="settings-section" id="gmail-block">
+              <div class="settings-group">
+                <div class="settings-row settings-row-static" id="gmail-account" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
+                  <span><strong id="gmail-account-email"></strong><small id="gmail-account-meta"></small></span>
+                  <span class="settings-status">Connected</span>
+                </div>
+                <button class="settings-row" id="gmail-scan-btn" type="button" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
+                  <span><strong>Scan confirmations</strong><small id="gmail-scan-meta">Import new DEGIRO fills</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row" id="gmail-disconnect-btn" type="button" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+                  <span><strong>Disconnect</strong><small>Forget the stored app password</small></span>
+                </button>
+                <div class="settings-setup" id="gmail-setup">
+                  <div class="preset-row">
+                    <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="gmail">Gmail</button>
+                    <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="outlook">Outlook</button>
+                  </div>
+                  <div class="form-group">
+                    <label for="mailbox-user">Email address</label>
+                    <input id="mailbox-user" type="email" autocomplete="username" placeholder="you@gmail.com">
+                  </div>
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label for="mailbox-host">Host</label>
+                      <input id="mailbox-host" type="text" value="imap.gmail.com" spellcheck="false">
+                    </div>
+                    <div class="form-group">
+                      <label for="mailbox-port">Port</label>
+                      <input id="mailbox-port" type="number" value="993">
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="mailbox-password">App password</label>
+                    <input id="mailbox-password" type="password" autocomplete="current-password" placeholder="Same Gmail app password as Easereader">
+                  </div>
+                  <div class="settings-setup-actions">
+                    <label class="settings-check">
+                      <input id="mailbox-secure" type="checkbox" checked>
+                      <span>SSL/TLS</span>
+                    </label>
+                    <button class="btn btn-primary" id="gmail-save-credentials" type="button">Connect mailbox</button>
+                  </div>
+                </div>
+              </div>
+              <p class="settings-hint" id="gmail-status-copy">Gmail address plus an app password. The inbox is read over IMAP.</p>
+            </section>
+            <section class="settings-section" id="mail-imports-block" aria-labelledby="settings-imports-title" hidden>
+              <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
+              <div class="settings-group" id="mail-imports"></div>
+              <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="brokers" data-subtitle="Holdings at other brokers" data-title="Other brokers" hidden>
+            <section class="settings-section">
+              <div class="settings-group">
+                <label class="settings-row">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <span><strong>Count in totals</strong><small>Add these holdings to value and return</small></span>
+                  <input class="settings-switch" type="checkbox" id="include-other-brokers" role="switch">
+                </label>
+              </div>
+              <p class="settings-hint">Holdings you keep at another broker, priced every day.</p>
+            </section>
+            <section class="settings-section">
+              <div class="settings-kicker settings-kicker-action"><span>Holdings</span><button class="btn btn-outline btn-tiny" id="add-holding-btn" type="button">Add holding</button></div>
+              <div id="other-brokers-content"></div>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="data" data-subtitle="Market data and a fresh start" data-title="Data and prices" hidden>
+            <section class="settings-section">
+              <div class="settings-group">
+                <button class="settings-row" id="update-market-btn" type="button">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+                  <span><strong>Update market data</strong><small>Refresh prices, FX rates and history</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-row-danger" id="purge-btn" type="button">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
+                  <span><strong>Purge all data</strong><small>Delete positions, transactions and prices</small></span>
+                </button>
+              </div>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="account" data-subtitle="Your login and who you share it with" data-title="Account" hidden>
+            <div id="settings-account-page"></div>
+          </div>
           </div>
         </section>
       </main>
@@ -272,34 +446,11 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.75" cy="9.75" r=".9" fill="currentColor" stroke="none"/><circle cx="14.25" cy="14.25" r=".9" fill="currentColor" stroke="none"/></svg>
       <span>Tax</span>
     </button>
-    <button class="mobile-tab" id="mobile-more-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-more">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
-      <span>More</span>
+    <button class="mobile-tab" data-view="settings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.07 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1-1.55V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+      <span>Settings</span>
     </button>
   </nav>
-
-  <div class="mobile-more" id="mobile-more" aria-hidden="true" hidden>
-    <button class="mobile-more-backdrop" id="mobile-more-backdrop" type="button" aria-label="Close more menu"></button>
-    <div class="mobile-more-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-more-title">
-      <div class="mobile-more-handle" aria-hidden="true"></div>
-      <div class="mobile-more-heading" id="mobile-more-title">More</div>
-      <button class="mobile-more-item" data-view="brokers" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M3 19c.6-3 2.7-5 5-5s4.4 2 5 5M13 19c.6-3 2.7-5 5-5"/></svg>
-        <span><strong>Other brokers</strong><small>Manual holdings outside DEGIRO</small></span>
-        <svg class="mobile-more-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-      </button>
-      <button class="mobile-more-item" id="mobile-scan-btn" type="button" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
-        <span><strong>Scan mail</strong><small>Import new DEGIRO confirmations</small></span>
-        <svg class="mobile-more-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-      </button>
-      <button class="mobile-more-item" id="mobile-settings-btn" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.07 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1-1.55V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
-        <span><strong>Settings</strong><small>Data, mailbox and market updates</small></span>
-        <svg class="mobile-more-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-      </button>
-    </div>
-  </div>
 
   <div class="performance-overlay" id="performance-overlay" aria-hidden="true">
     <div class="performance-sheet" id="performance-overlay-sheet" role="dialog" aria-modal="true" aria-labelledby="lot-detail-title" tabindex="-1">
@@ -346,140 +497,6 @@
   <div class="progress-toast" id="progress-toast">
     <div id="progress-message">Uploading…</div>
     <div class="progress-bar"><span id="progress-fill"></span></div>
-  </div>
-
-  <div class="overlay" id="settings-overlay">
-    <div class="dialog dialog-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <div class="dialog-handle" aria-hidden="true"></div>
-      <div class="settings-head">
-        <h3 id="settings-title">Settings</h3>
-        <button class="btn btn-ghost btn-icon" id="settings-close" type="button" aria-label="Close settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
-      </div>
-      <div class="dialog-body">
-
-        <section class="settings-section" aria-labelledby="settings-display-title">
-          <div class="settings-kicker" id="settings-display-title">Display</div>
-          <div class="settings-group">
-            <div class="settings-row settings-row-static">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>
-              <span><strong>Appearance</strong><small>Auto follows your device</small></span>
-              <div class="seg seg-compact" id="theme-mode" role="group" aria-label="Appearance">
-                <button type="button" data-theme-mode="system">Auto</button>
-                <button type="button" data-theme-mode="light">Light</button>
-                <button type="button" data-theme-mode="dark">Dark</button>
-              </div>
-            </div>
-            <label class="settings-row">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.2 3.9M6.6 6.6A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.1-.9"/></svg>
-              <span><strong>Hide amounts</strong><small>Show percentages only, also from the eye at the top</small></span>
-              <input class="settings-switch" type="checkbox" id="hide-amounts" role="switch">
-            </label>
-            <label class="settings-row">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              <span><strong>Other brokers</strong><small>Include holdings outside DEGIRO</small></span>
-              <input class="settings-switch" type="checkbox" id="include-other-brokers" role="switch">
-            </label>
-          </div>
-        </section>
-
-        <section class="settings-section" id="gmail-block" aria-labelledby="settings-mailbox-title">
-          <div class="settings-kicker" id="settings-mailbox-title">Mailbox</div>
-          <div class="settings-group">
-            <div class="settings-row settings-row-static" id="gmail-account" hidden>
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
-              <span><strong id="gmail-account-email"></strong><small id="gmail-account-meta"></small></span>
-              <span class="settings-status">Connected</span>
-            </div>
-            <button class="settings-row" id="gmail-scan-btn" type="button" hidden>
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
-              <span><strong>Scan confirmations</strong><small id="gmail-scan-meta">Import new DEGIRO fills</small></span>
-              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-            </button>
-            <button class="settings-row" id="gmail-disconnect-btn" type="button" hidden>
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
-              <span><strong>Disconnect</strong><small>Forget the stored app password</small></span>
-            </button>
-            <div class="settings-setup" id="gmail-setup">
-              <div class="preset-row">
-                <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="gmail">Gmail</button>
-                <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="outlook">Outlook</button>
-              </div>
-              <div class="form-group">
-                <label for="mailbox-user">Email address</label>
-                <input id="mailbox-user" type="email" autocomplete="username" placeholder="you@gmail.com">
-              </div>
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="mailbox-host">Host</label>
-                  <input id="mailbox-host" type="text" value="imap.gmail.com" spellcheck="false">
-                </div>
-                <div class="form-group">
-                  <label for="mailbox-port">Port</label>
-                  <input id="mailbox-port" type="number" value="993">
-                </div>
-              </div>
-              <div class="form-group">
-                <label for="mailbox-password">App password</label>
-                <input id="mailbox-password" type="password" autocomplete="current-password" placeholder="Same Gmail app password as Easereader">
-              </div>
-              <div class="settings-setup-actions">
-                <label class="settings-check">
-                  <input id="mailbox-secure" type="checkbox" checked>
-                  <span>SSL/TLS</span>
-                </label>
-                <button class="btn btn-primary" id="gmail-save-credentials" type="button">Connect mailbox</button>
-              </div>
-            </div>
-          </div>
-          <p class="settings-hint" id="gmail-status-copy">Gmail address plus an app password. The inbox is read over IMAP.</p>
-        </section>
-
-        <section class="settings-section" id="mail-imports-block" aria-labelledby="settings-imports-title" hidden>
-          <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
-          <div class="settings-group" id="mail-imports"></div>
-          <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
-        </section>
-
-        <section class="settings-section" id="notify-block" aria-labelledby="settings-notify-title">
-        <div class="settings-kicker" id="settings-notify-title">Notifications</div>
-        <div class="settings-group">
-          <label class="settings-row" id="notify-row">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-            <span><strong>On this phone</strong><small id="notify-meta">Big days, your week, new fills</small></span>
-            <input class="settings-switch" type="checkbox" id="notify-toggle" role="switch">
-          </label>
-          <button class="settings-row" id="notify-test-btn" type="button" hidden>
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
-            <span><strong>Send a test</strong><small>Check that this phone gets it</small></span>
-            <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-          </button>
-        </div>
-        <p class="settings-hint" id="notify-hint">Percentages only, never amounts on your lock screen.</p>
-      </section>
-
-      <section class="settings-section" aria-labelledby="settings-data-title">
-          <div class="settings-kicker" id="settings-data-title">Data</div>
-          <div class="settings-group">
-            <button class="settings-row" id="update-market-btn" type="button">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
-              <span><strong>Update market data</strong><small>Refresh prices, FX rates and history</small></span>
-              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-            </button>
-            <button class="settings-row" id="upload-tx-btn" type="button">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
-              <span><strong>Import a broker export</strong><small>DEGIRO Excel replaces all, a Saxo PDF report adds</small></span>
-              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-            </button>
-            <button class="settings-row settings-row-danger" id="purge-btn" type="button">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
-              <span><strong>Purge all data</strong><small>Delete positions, transactions and prices</small></span>
-            </button>
-          </div>
-        </section>
-      </div>
-    </div>
   </div>
 
   <div class="overlay tax-overlay" id="tax-sim-overlay">

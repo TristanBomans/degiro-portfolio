@@ -301,6 +301,10 @@ html.dark .brand-mark {
   color: var(--sidebar-muted-foreground);
 }
 
+.nav-item[hidden] {
+  display: none;
+}
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -351,8 +355,7 @@ html.dark .brand-mark {
   -webkit-appearance: none;
 }
 
-.mobile-nav,
-.mobile-more {
+.mobile-nav {
   display: none;
 }
 
@@ -2661,6 +2664,115 @@ html.dark .dialog {
   font-size: 0.8125rem;
 }
 
+/* Settings page, laid out like iOS Settings: a list of topics, each topic its
+   own page behind it. The top bar carries the topic title and the way back. */
+.settings-view {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.settings-page[hidden] {
+  display: none;
+}
+
+#view-settings .settings-section + .settings-section {
+  margin-top: 1.35rem;
+}
+
+#settings-account-slot:not(:empty) {
+  margin-bottom: 1.35rem;
+}
+
+.settings-page.settings-enter-forward {
+  animation: settings-enter-forward 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.settings-page.settings-enter-back {
+  animation: settings-enter-back 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes settings-enter-forward {
+  from { opacity: 0; transform: translateX(1.5rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes settings-enter-back {
+  from { opacity: 0; transform: translateX(-1.5rem); }
+  to { opacity: 1; transform: none; }
+}
+
+.settings-row.settings-nav {
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+}
+
+.settings-row > span.settings-tile {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.45rem;
+  background: var(--tile);
+  color: #fff;
+}
+
+.settings-tile svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.settings-row > span.settings-value {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.settings-row.settings-profile {
+  grid-template-columns: 2.6rem minmax(0, 1fr) auto auto;
+  min-height: 4rem;
+}
+
+.settings-row > span.settings-avatar {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary), #8b5cf6);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.settings-profile strong {
+  font-size: 0.9rem;
+}
+
+.settings-kicker-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-page.settings-enter-forward,
+  .settings-page.settings-enter-back {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .settings-view {
+    padding: 1rem max(1rem, env(safe-area-inset-right)) 1.5rem max(1rem, env(safe-area-inset-left));
+  }
+
+  #view-settings .settings-row strong {
+    font-size: 0.875rem;
+  }
+}
+
 .scan-summary {
   margin: 0 0 0.75rem;
   font-size: 0.8125rem;
@@ -2847,10 +2959,6 @@ html.dark .dialog {
     font-size: 12px;
   }
 
-  body.mobile-more-open {
-    overflow: hidden;
-  }
-
   /* clip, not hidden: hidden would turn .app into a scroll container and
      stop the top bar from sticking. */
   .app {
@@ -2976,161 +3084,6 @@ html.dark .dialog {
   .mobile-tab.is-open::before {
     opacity: 1;
     transform: scaleX(1);
-  }
-
-  .mobile-more[hidden] {
-    display: none;
-  }
-
-  .mobile-more {
-    position: fixed;
-    inset: 0;
-    z-index: 45;
-    display: block;
-  }
-
-  .mobile-more-backdrop {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    border: 0;
-    background: rgb(0 0 0 / 46%);
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
-    animation: mobile-backdrop-in 200ms ease-out both;
-  }
-
-  .mobile-more-sheet {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    padding: 0.4rem max(0.75rem, env(safe-area-inset-right)) calc(4.2rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
-    border-top: 1px solid var(--border);
-    border-radius: 1rem 1rem 0 0;
-    background-color: var(--popover);
-    background-image: var(--surface-grain);
-    box-shadow: 0 -24px 64px -24px rgb(0 0 0 / 70%);
-    animation: mobile-more-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .mobile-more.is-closing .mobile-more-backdrop {
-    animation: mobile-backdrop-out 170ms ease-in both;
-  }
-
-  .mobile-more.is-closing .mobile-more-sheet {
-    animation: mobile-more-out 190ms ease-in both;
-  }
-
-  .mobile-more-handle {
-    width: 2rem;
-    height: 0.2rem;
-    margin: 0 auto 0.35rem;
-    border-radius: 999px;
-    background: var(--input);
-  }
-
-  .mobile-more-heading {
-    padding: 0.2rem 0.35rem 0.45rem;
-    font-size: 0.6875rem;
-    font-weight: 650;
-    color: var(--muted-foreground);
-    letter-spacing: 0.035em;
-    text-transform: uppercase;
-  }
-
-  .mobile-more-item {
-    position: relative;
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr) 1rem;
-    align-items: center;
-    gap: 0.65rem;
-    width: 100%;
-    min-height: 3.25rem;
-    padding: 0.45rem 0.55rem;
-    border: 0;
-    border-top: 1px solid var(--border);
-    background: transparent;
-    color: var(--foreground);
-    text-align: left;
-    overflow: hidden;
-    -webkit-tap-highlight-color: transparent;
-    transition: background 120ms ease, transform 140ms var(--motion-spring);
-  }
-
-  .mobile-more-item:active {
-    background: color-mix(in srgb, var(--primary) 8%, transparent);
-    transform: scale(0.985);
-  }
-
-  .holding-row.is-clickable,
-  [data-perf-select],
-  [data-lot-id],
-  .seg button {
-    position: relative;
-    overflow: hidden;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .mobile-more-item[hidden] {
-    display: none;
-  }
-
-  .mobile-more-item > svg:first-child {
-    width: 1.15rem;
-    height: 1.15rem;
-    justify-self: center;
-    color: var(--muted-foreground);
-  }
-
-  .mobile-more-item > span {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-  }
-
-  .mobile-more-item strong {
-    font-size: 0.75rem;
-    font-weight: 600;
-  }
-
-  .mobile-more-item small {
-    overflow: hidden;
-    color: var(--muted-foreground);
-    font-size: 0.625rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mobile-more-chevron {
-    width: 0.85rem;
-    color: var(--muted-foreground);
-  }
-
-  @keyframes mobile-more-in {
-    from { transform: translateY(0.75rem); opacity: 0; }
-    to { transform: translateY(0); opacity: 1; }
-  }
-
-  @keyframes mobile-more-out {
-    from { transform: translateY(0); opacity: 1; }
-    to { transform: translateY(1.5rem); opacity: 0; }
-  }
-
-  @keyframes mobile-backdrop-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  @keyframes mobile-backdrop-out {
-    from { opacity: 1; }
-    to { opacity: 0; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .mobile-more-sheet {
-      animation: none;
-    }
   }
 
   .panel {
@@ -4756,10 +4709,6 @@ html.auth-gated body {
 }
 
 /* Sharing (static/auth.js) */
-.share-kicker {
-  margin-top: 1rem;
-}
-
 /* Remove sits quietly at the end of a person's row. */
 .share-remove {
   padding: 0.25rem 0.5rem;
@@ -4792,7 +4741,7 @@ html.auth-gated body {
 }
 
 /* View-only logins don't see what they cannot use. */
-html.role-viewer :is(#sidebar-scan-btn, #mobile-scan-btn, #empty-upload-tx, #add-holding-btn, #gmail-block,
+html.role-viewer :is(#sidebar-scan-btn, #settings-scan-btn, [data-settings-open="mailbox"], #empty-upload-tx, #add-holding-btn, #gmail-block,
   #mail-imports-block, #upload-tx-btn, #purge-btn, [data-delete-holding]) {
   display: none !important;
 }

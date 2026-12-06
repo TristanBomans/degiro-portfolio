@@ -622,14 +622,7 @@
       },
     });
 
-    const more = $('mobile-more');
-    bindSheetSwipe(more, {
-      sheet: () => more.querySelector('.mobile-more-sheet'),
-      isOpen: () => !more.hidden && !more.classList.contains('is-closing'),
-      dismiss: () => setMobileMoreOpen(false),
-    });
-
-    ['settings-overlay', 'manual-overlay', 'confirm-overlay', 'scan-overlay', ...TAX_OVERLAYS].forEach((id) => {
+    ['manual-overlay', 'confirm-overlay', 'scan-overlay', ...TAX_OVERLAYS].forEach((id) => {
       const overlay = $(id);
       if (!overlay) return;
       bindSheetSwipe(overlay, {

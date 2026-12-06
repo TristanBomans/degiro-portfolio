@@ -3,13 +3,16 @@
     history: { title: 'History', subtitle: 'Market result per year and month' },
     plan: { title: 'Monthly buy', subtitle: 'What to buy this month, and the mix you work toward' },
     tax: { title: 'Capital gains tax', subtitle: 'Realised result, exemption and what-if sales' },
-    brokers: { title: 'Other brokers', subtitle: 'Manual holdings outside DEGIRO' },
+    settings: { title: 'Settings', subtitle: 'Import, display, mailbox and data' },
   };
 
-  const VIEW_ORDER = ['portfolio', 'history', 'plan', 'tax', 'brokers'];
+  const VIEW_ORDER = ['portfolio', 'history', 'plan', 'tax', 'settings'];
 
   const state = {
     holdings: [],
+    // Open Settings topic (null on the topic list) and where that list was scrolled.
+    settingsPage: null,
+    settingsRootScroll: 0,
     includeOtherBrokers: true,
     hideAmounts: localStorage.getItem('hideAmounts') === '1',
     selectedChartRange: ['1D', '1W', '1M', 'YTD', '1Y', '3Y', '5Y', 'MAX'].includes(localStorage.getItem('portfolioRange'))
