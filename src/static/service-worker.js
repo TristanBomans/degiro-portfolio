@@ -11,8 +11,8 @@ self.addEventListener('push', (event) => {
   } catch { /* keep the default */ }
   event.waitUntil(self.registration.showNotification(message.title, {
     body: message.body,
-    icon: '/static/favicon.svg',
-    badge: '/static/favicon.svg',
+    icon: '/static/icon-192.png',
+    badge: '/static/badge-96.png',
     tag: message.tag,
     data: { url: message.url || '/' },
   }));
