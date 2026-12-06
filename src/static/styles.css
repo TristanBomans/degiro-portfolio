@@ -2403,6 +2403,35 @@ body.performance-overlay-open {
   width: min(40rem, 100%);
 }
 
+/* Sheets with a fixed head: the title and close button stay put, only the
+   body scrolls. A hairline appears under the head once the body scrolls. */
+.dialog:has(> .dialog-body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.dialog > .settings-head {
+  flex: none;
+  margin: 0;
+  padding: 0.75rem 0.75rem 0.6rem 1rem;
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms ease;
+}
+
+.dialog.is-scrolled > .settings-head {
+  border-bottom-color: var(--border);
+}
+
+.dialog > .dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.15rem 1rem 1rem;
+}
+
 html.dark .dialog {
   border-color: rgb(255 255 255 / 8%);
   box-shadow: inset 0 1px rgb(255 255 255 / 4%), 0 24px 72px -20px rgb(0 0 0 / 90%);
@@ -2866,7 +2895,7 @@ html.dark .dialog {
     left: 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    grid-template-columns: repeat(5, minmax(max-content, 1fr));
     min-height: calc(3.7rem + env(safe-area-inset-bottom));
     padding: 0.28rem max(0.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0.25rem, env(safe-area-inset-left));
     border-top: 1px solid var(--toolbar-border);
@@ -3161,6 +3190,19 @@ html.dark .dialog {
     margin: -0.4rem auto 0.75rem;
     border-radius: 999px;
     background: color-mix(in srgb, var(--foreground) 22%, transparent);
+  }
+
+  .dialog > .dialog-handle {
+    flex: none;
+    margin: 0.5rem auto 0;
+  }
+
+  .dialog > .settings-head {
+    padding: 0.45rem max(0.75rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
+  }
+
+  .dialog > .dialog-body {
+    padding: 0.15rem max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   }
 
   .settings-row {
@@ -4745,3 +4787,1135 @@ html.role-viewer :is(#sidebar-scan-btn, #mobile-scan-btn, #empty-upload-tx, #add
   #mail-imports-block, #upload-tx-btn, #purge-btn, [data-delete-holding]) {
   display: none !important;
 }
+
+html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-amount], .bp-start) {
+  display: none !important;
+}
+
+/* Hide amounts: the eye in the topbar shows which way it is set. */
+.hide-amounts-btn .eye-closed,
+.amounts-hidden .hide-amounts-btn .eye-open {
+  display: none;
+}
+
+.amounts-hidden .hide-amounts-btn .eye-closed {
+  display: block;
+}
+
+.amounts-hidden .hide-amounts-btn {
+  --control-icon-color: var(--primary);
+  color: var(--primary);
+}
+
+/* ─── Setting the mix (sheet) ───────────────────────────────────────── */
+
+.tax-sheet-head #mix-back {
+  margin-left: -0.5rem;
+}
+
+.tax-sheet-head #mix-back[hidden] {
+  display: none;
+}
+
+.mix-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0.15rem 0 0.75rem;
+}
+
+.mix-lead strong {
+  font-size: 0.9rem;
+}
+
+.mix-lead span {
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+}
+
+.mix-role-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.mix-role-row > span:not(.position-avatar),
+.mix-slider-top > span:not(.position-avatar) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.mix-role-row strong,
+.mix-slider-top strong {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mix-role-row small,
+.mix-slider-top small {
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.mix-next {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.mix-presets {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 0.6rem;
+}
+
+.mix-slider-row {
+  padding: 0.65rem 0.8rem 0.35rem;
+}
+
+.mix-slider-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.mix-slider-top .mix-value {
+  overflow: visible;
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mix-slider {
+  position: relative;
+  margin: 0.2rem 0 0;
+}
+
+.mix-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mix-range::-webkit-slider-runnable-track {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--v, 0%), color-mix(in srgb, var(--foreground) 10%, transparent) var(--v, 0%));
+}
+
+.mix-range::-moz-range-track {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--v, 0%), color-mix(in srgb, var(--foreground) 10%, transparent) var(--v, 0%));
+}
+
+.mix-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: -0.475rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+
+.mix-range::-moz-range-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+
+.mix-range:focus-visible {
+  outline: none;
+}
+
+.mix-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Today's share as a tick on the track (thumb travel is inset by its radius). */
+.mix-now {
+  position: absolute;
+  top: 50%;
+  left: calc(0.75rem + (100% - 1.5rem) * var(--p, 0));
+  width: 2px;
+  height: 1.05rem;
+  translate: -1px -50%;
+  border-radius: 1px;
+  background: var(--foreground);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.mix-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.1rem 0 0.85rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.mix-rest .mix-slider-top strong:not(.mix-value) {
+  color: var(--muted-foreground);
+}
+
+.mix-rest-mark {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--muted-foreground);
+}
+
+.mix-rest {
+  padding-bottom: 0.65rem;
+}
+
+.mix-projection {
+  margin: 0.75rem 0.15rem 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+/* ─── Monthly buy ───────────────────────────────────────────────────── */
+
+.bp,
+#buys-overlay {
+  --bp-accent: var(--success);
+  --bp-faint: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
+  --bp-sunk: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.bp {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 40rem;
+  margin: 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 860px) {
+  .bp {
+    padding: 0 0.75rem;
+  }
+}
+
+.bp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  padding: 0 0.15rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.bp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bp-nowrap {
+  white-space: nowrap;
+}
+
+.bp-pill i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bp-pill.is-done {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bp-accent) 15%, transparent);
+  color: color-mix(in srgb, var(--bp-accent) 80%, var(--foreground));
+}
+
+.bp-card {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+}
+
+.bp-habit {
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.bp-habit:hover {
+  border-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.bp-habit:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.bp-eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bp-faint);
+}
+
+.bp-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bp-muted {
+  margin-top: 0.15rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.bp-small {
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+}
+
+.bp-small b,
+.bp-why b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.bp-title {
+  margin-top: 0.4rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.bp-big {
+  margin: 0.45rem 0 0.25rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.bp-big.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 1.35rem;
+}
+
+.bp-why {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.bp-btns {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.bp-btns .btn {
+  flex: 1;
+  height: 2.6rem;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.bp-btns .btn-primary {
+  flex: 1.4;
+}
+
+.bp-wide {
+  width: 100%;
+  height: 2.6rem;
+  margin-top: 0.9rem;
+}
+
+.bp-foot {
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  text-align: center;
+  color: var(--bp-faint);
+}
+
+.bp-foot.is-left {
+  margin-top: 0.15rem;
+  text-align: left;
+}
+
+.bp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.bp-chip {
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bp-sunk);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.bp-chip.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--foreground);
+}
+
+.bp-amount {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.bp-amount small {
+  grid-column: 1 / -1;
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.bp-amount .tax-adjust-field {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  width: 7rem;
+  height: 2.2rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--popover);
+}
+
+/* The mix as bars: now (thick) and the target (thin). */
+.bp-bar {
+  display: flex;
+  gap: 2px;
+  height: 1.375rem;
+  margin-top: 0.35rem;
+}
+
+.bp-bar.is-thin {
+  height: 0.5rem;
+}
+
+.bp-bar > span {
+  display: block;
+  min-width: 3px;
+  border-radius: 3px;
+  transition: flex-grow 300ms var(--motion-smooth);
+}
+
+.bp-bar > span:first-child {
+  border-radius: 7px 3px 3px 7px;
+}
+
+.bp-bar > span:last-child {
+  border-radius: 3px 7px 7px 3px;
+}
+
+.bp-bar > span:only-child {
+  border-radius: 7px;
+}
+
+.bp-bar .is-hold,
+.bp-legend i.is-hold {
+  background-image: repeating-linear-gradient(135deg, rgb(0 0 0 / 28%) 0 3px, transparent 3px 7px);
+}
+
+.bp-barlabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.72rem;
+  color: var(--bp-faint);
+}
+
+.bp-card > .bp-eyebrow + .bp-bar {
+  margin-top: 0.65rem;
+}
+
+.bp-legend {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.35rem 1rem;
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+}
+
+.bp-legend.is-two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.bp-legend > div {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.bp-legend span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bp-legend i {
+  flex: none;
+  display: block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 3px;
+}
+
+.bp-legend b {
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bp-legend b small {
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.bp-tag {
+  flex: none;
+  padding: 0 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 0.66rem;
+  font-style: normal;
+  color: var(--bp-faint);
+}
+
+.bp-seg {
+  font-size: 0.72rem;
+}
+
+.bp-mix-foot {
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--bp-faint);
+}
+
+.bp-mix-foot .btn {
+  flex: none;
+  margin-right: -0.4rem;
+}
+
+/* Steps toward the mix */
+.bp-steps {
+  display: flex;
+  gap: 4px;
+  margin: 0.35rem 0 0.1rem;
+}
+
+.bp-steps span {
+  flex: 1;
+  height: 0.5rem;
+  border-radius: 4px;
+  background: var(--bp-sunk);
+}
+
+.bp-steps span.is-done {
+  background: var(--bp-accent);
+}
+
+.bp-steps.is-bar {
+  height: 0.5rem;
+  border-radius: 4px;
+  background: var(--bp-sunk);
+}
+
+.bp-steps.is-bar span {
+  flex: none;
+  background: var(--bp-accent);
+}
+
+/* The habit: one dot per month */
+.bp-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.bp-more svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.bp-habit-line {
+  margin: 0.35rem 0 0.15rem;
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.bp-habit-line.is-small {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.bp-habit-line em {
+  font-style: normal;
+  color: color-mix(in srgb, var(--bp-accent) 85%, var(--foreground));
+}
+
+.bp-months {
+  display: grid;
+  grid-template-columns: 2.2rem repeat(12, 1fr);
+  align-items: center;
+  gap: 0.35rem 0;
+  margin-top: 0.65rem;
+  font-size: 0.7rem;
+  color: var(--bp-faint);
+}
+
+.bp-h {
+  text-align: center;
+  font-size: 0.64rem;
+}
+
+.bp-d {
+  justify-self: center;
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--bp-accent);
+}
+
+.bp-d.is-miss {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+
+.bp-d.is-now {
+  background: none;
+  border: 1.5px dashed var(--foreground);
+}
+
+.bp-d.is-new {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp-accent) 28%, transparent);
+}
+
+.bp-d.is-none {
+  background: none;
+}
+
+.bp-stats {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0.7rem 0 0.35rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.bp-stats b {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.bp-stat-line {
+  margin: 0.6rem 0 0.2rem;
+}
+
+/* Every buy, month by month (sheet) */
+.bp-hist-summary {
+  margin: 0 0.15rem 0.85rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.bp-hist-summary b {
+  color: var(--foreground);
+}
+
+.bp-hist-year + .bp-hist-year,
+.bp-hist-year + .bp-then {
+  margin-top: 1rem;
+}
+
+.bp-hist-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0.15rem 0.4rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.bp-hist-head strong {
+  font-size: 0.95rem;
+  color: var(--foreground);
+}
+
+.bp-hist-list {
+  padding: 0.25rem 0.9rem;
+}
+
+.bp-hist-row {
+  display: grid;
+  grid-template-columns: 13px 2.2rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.55rem 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.bp-hist-row + .bp-hist-row {
+  border-top: 1px solid var(--border);
+}
+
+.bp-hist-row .bp-d {
+  align-self: start;
+  margin-top: 0.2rem;
+}
+
+.bp-hist-month {
+  font-weight: 600;
+}
+
+.bp-hist-eur {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bp-hist-row.is-quiet .bp-hist-what,
+.bp-hist-row.is-quiet .bp-hist-month {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+/* ─── Year overview ─────────────────────────────────────────────────── */
+
+.history-year-links {
+  display: flex;
+  justify-content: space-between;
+}
+
+.history-year-links .history-open-year {
+  width: auto;
+}
+
+.settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.dialog-year {
+  width: min(36rem, 100%);
+}
+
+.year-switch {
+  margin-bottom: 0.75rem;
+}
+
+.year-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.25rem 0.15rem 0.85rem;
+}
+
+.year-hero-kicker {
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+}
+
+.year-hero-value {
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-hero-change {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.year-months .history-bars {
+  padding: 0.75rem 0.5rem 0.5rem;
+}
+
+.year-months .history-bar {
+  cursor: default;
+}
+
+.year-months .history-bar:hover {
+  background: none;
+}
+
+.year-extremes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+}
+
+.year-extremes > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+}
+
+.year-extremes > span + span {
+  border-left: 1px solid var(--border);
+}
+
+.year-extremes small {
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+}
+
+.year-extremes strong {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.year-extremes em {
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-products {
+  margin-top: 0.5rem;
+}
+
+.year-product {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.8rem;
+}
+
+.year-product > span:not(.position-avatar) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.year-product strong {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.year-product small {
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.year-product small.positive {
+  color: var(--success);
+}
+
+.year-product small.negative {
+  color: var(--error);
+}
+
+.year-product-value {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.year-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.year-loading span {
+  height: 3rem;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 6%, transparent), transparent) 0 0 / 200% 100%;
+  animation: pending-sweep 1.2s linear infinite;
+}
+
+.year-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: year-check;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+}
+
+.year-checklist li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.65rem 0.8rem 0.65rem 2.6rem;
+  counter-increment: year-check;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.year-checklist li + li {
+  border-top: 1px solid var(--border);
+}
+
+.year-checklist li::before {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.8rem;
+  display: grid;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  content: counter(year-check);
+}
+
+.year-checklist strong {
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+
+.year-foot {
+  margin-top: 1rem;
+}
+
+
+.year-kicker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.year-kicker-row .btn {
+  margin: -0.35rem -0.4rem -0.35rem 0;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.year-sales {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.year-sale {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+}
+
+.year-sale-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  list-style: none;
+}
+
+.year-sale-head::-webkit-details-marker {
+  display: none;
+}
+
+.year-lots > summary {
+  cursor: pointer;
+}
+
+.year-sale-head > span:not(.position-avatar) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.year-sale-head strong {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.year-sale-head small {
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.year-piece {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.5rem 0.8rem 0.55rem 3.2rem;
+  border-top: 1px dashed var(--border);
+}
+
+.year-piece-what {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.year-piece-what strong {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.year-piece-what small {
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.year-piece .tax-num {
+  font-size: 0.75rem;
+}
+
+.year-sales-total {
+  margin-top: 0.5rem;
+}
+
+/* Printing the overview: only the sheet, on white, at full length. */
+@media print {
+  html.printing-year body > :not(#year-overlay) {
+    display: none !important;
+  }
+
+  html.printing-year,
+  html.printing-year body {
+    background: #fff !important;
+    color: #000;
+  }
+
+  html.printing-year #year-overlay {
+    position: static;
+    display: block;
+    padding: 0;
+    background: none;
+    animation: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html.printing-year #year-overlay .dialog {
+    display: block;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+    box-shadow: none;
+    animation: none;
+    translate: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html.printing-year #year-overlay .dialog-body {
+    overflow: visible;
+  }
+
+  html.printing-year #year-overlay .dialog-handle,
+  html.printing-year #year-overlay .settings-head-actions,
+  html.printing-year #year-overlay .year-switch {
+    display: none;
+  }
+
+  html.printing-year #year-overlay .settings-group,
+  html.printing-year #year-overlay .year-sale,
+  html.printing-year #year-overlay .year-checklist li {
+    break-inside: avoid;
+  }
+
+  html.printing-year #year-overlay .year-kicker-row .btn {
+    display: none;
+  }
+
+  html.printing-year #year-overlay .settings-group,
+  html.printing-year #year-overlay .year-checklist {
+    background: #fff;
+  }
+}
+

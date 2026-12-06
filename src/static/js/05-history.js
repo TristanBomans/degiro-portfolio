@@ -104,7 +104,10 @@
           <div class="history-bars">${bars}</div>
           ${open ? `<div class="history-months">
             ${months.slice().reverse().map((m) => row(m, `${monthName(m.key)}${m.partial ? ' <small>so far</small>' : ''}`, `data-history-month="${m.key}"`)).join('')}
-            <button type="button" class="history-open-year" data-history-open-year="${year.year}">${year.partial ? 'This year' : `All of ${year.year}`} in Portfolio ${CHEVRON_SVG}</button>
+            <div class="history-year-links">
+              <button type="button" class="history-open-year" data-open-year-review="${year.year}">Year overview ${CHEVRON_SVG}</button>
+              <button type="button" class="history-open-year" data-history-open-year="${year.year}">${year.partial ? 'This year' : `All of ${year.year}`} in Portfolio ${CHEVRON_SVG}</button>
+            </div>
           </div>` : ''}
         </section>`;
     }).join('');

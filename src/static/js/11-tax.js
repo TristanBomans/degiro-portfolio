@@ -186,6 +186,7 @@
 
   // €860 · €9.6k · €60.3k
   function formatShortEur(value) {
+    if (state.hideAmounts) return HIDDEN_EUR;
     const amount = Math.abs(value);
     if (amount < 1000) return `€${Math.round(amount).toLocaleString('en-US')}`;
     const [divisor, suffix] = amount >= 1e6 ? [1e6, 'M'] : [1e3, 'k'];
@@ -400,6 +401,8 @@
     $('tax-sim-back').hidden = pick;
     const position = taxPosition(state.taxSimKey);
     $('tax-sim-title').textContent = pick || !position ? 'Simulate a sale' : positionTitle(position.name);
+    const body = target.closest('.dialog-body');
+    if (body) body.scrollTop = 0;
     target.classList.remove('step-in-forward', 'step-in-back');
     void target.offsetWidth;
     target.classList.add(back ? 'step-in-back' : 'step-in-forward');
@@ -545,7 +548,7 @@
     }
   }
 
-  const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay'];
+  const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay'];
 
   function bindTaxEvents() {
     const storedSims = readStored(TAX_SIMS_KEY, []);

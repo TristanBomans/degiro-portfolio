@@ -1,15 +1,17 @@
   const VIEW_META = {
     portfolio: { title: 'Portfolio', subtitle: 'Value, positions and return over any period' },
     history: { title: 'History', subtitle: 'Market result per year and month' },
+    plan: { title: 'Monthly buy', subtitle: 'What to buy this month, and the mix you work toward' },
     tax: { title: 'Capital gains tax', subtitle: 'Realised result, exemption and what-if sales' },
     brokers: { title: 'Other brokers', subtitle: 'Manual holdings outside DEGIRO' },
   };
 
-  const VIEW_ORDER = ['portfolio', 'history', 'tax', 'brokers'];
+  const VIEW_ORDER = ['portfolio', 'history', 'plan', 'tax', 'brokers'];
 
   const state = {
     holdings: [],
     includeOtherBrokers: true,
+    hideAmounts: localStorage.getItem('hideAmounts') === '1',
     selectedChartRange: ['1D', '1W', '1M', 'YTD', '1Y', '3Y', '5Y', 'MAX'].includes(localStorage.getItem('portfolioRange'))
       ? localStorage.getItem('portfolioRange')
       : '1D',
@@ -88,7 +90,13 @@
     return `?includeOtherBrokers=${state.includeOtherBrokers ? '1' : '0'}`;
   }
 
+  // Hidden amounts: euro figures and share counts read as dots, while
+  // percentages, prices and dates stay, so the app can be shown to someone.
+  const HIDDEN_EUR = '€•••';
+  const HIDDEN_QTY = '•••';
+
   function formatEur(value) {
+    if (state.hideAmounts) return HIDDEN_EUR;
     return `€${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
@@ -107,13 +115,14 @@
   // Large amounts in narrow spots read as €11.9k; the exact amount stays in the title.
   function formatShortSignedEur(value) {
     const amount = Math.abs(value);
-    if (amount < 10000) return formatSignedEur(value);
+    if (amount < 10000 || state.hideAmounts) return formatSignedEur(value);
     const prefix = value > 0 ? '+' : value < 0 ? '-' : '';
     const [divisor, suffix] = amount >= 1e6 ? [1e6, 'M'] : [1e3, 'k'];
     return `${prefix}€${(amount / divisor).toLocaleString('en-US', { maximumFractionDigits: 1 })}${suffix}`;
   }
 
   function formatCompactEur(value) {
+    if (state.hideAmounts) return HIDDEN_EUR;
     const amount = Math.round(Math.abs(Number(value) || 0) * 100) / 100;
     const minimumFractionDigits = Number.isInteger(amount) ? 0 : 2;
     return `€${amount.toLocaleString('en-US', { minimumFractionDigits, maximumFractionDigits: 2 })}`;
@@ -220,6 +229,40 @@
     if (state.perfOverlayOpen) renderPositionSheet();
   }
 
+  function setHideAmounts(hidden) {
+    state.hideAmounts = hidden;
+    localStorage.setItem('hideAmounts', hidden ? '1' : '0');
+    syncHideAmountsControls();
+    renderGraphHeader();
+    renderPositions();
+    renderHistory();
+    valuationChart.draw();
+    if (state.capitalGains) renderTax();
+    if (state.perfOverlayOpen) {
+      renderPositionSheet();
+      lotChart.draw();
+    }
+    if ($('flows-overlay').classList.contains('show')) renderFlows();
+    if ($('year-overlay').classList.contains('show')) renderYearReview();
+    renderPlan();
+    updateCompactHeader();
+    loadOtherBrokersPanel();
+  }
+
+  function syncHideAmountsControls() {
+    const hidden = state.hideAmounts;
+    document.documentElement.classList.toggle('amounts-hidden', hidden);
+    const btn = $('hide-amounts-btn');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(hidden));
+      const label = hidden ? 'Show amounts' : 'Hide amounts';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+    const toggle = $('hide-amounts');
+    if (toggle) toggle.checked = hidden;
+  }
+
   function holdingsDayChange() {
     let current = 0;
     let previous = 0;
@@ -280,6 +323,7 @@
 
   function formatShares(n) {
     if (n == null) return '—';
+    if (state.hideAmounts) return HIDDEN_QTY;
     if (Number.isInteger(n)) return String(n);
     return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
   }
@@ -346,6 +390,7 @@
   }
 
   function formatAxisEur(value, step) {
+    if (state.hideAmounts) return value === 0 ? '€0' : HIDDEN_EUR;
     const sign = value < 0 ? '-' : '';
     const amount = Math.abs(value);
     const absStep = Math.abs(step) || 1;

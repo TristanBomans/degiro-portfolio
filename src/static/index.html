@@ -34,6 +34,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
           History
         </button>
+        <button class="nav-item" data-view="plan" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="m9 14.5 2 2 4-4"/></svg>
+          Buy
+        </button>
         <button class="nav-item" data-view="tax" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.75" cy="9.75" r=".9" fill="currentColor" stroke="none"/><circle cx="14.25" cy="14.25" r=".9" fill="currentColor" stroke="none"/></svg>
           Tax
@@ -72,6 +76,10 @@
           <div class="topbar-compact" id="topbar-compact" aria-hidden="true"></div>
         </div>
         <div class="topbar-actions">
+          <button class="btn btn-ghost btn-icon hide-amounts-btn" id="hide-amounts-btn" type="button" aria-pressed="false" title="Hide amounts" aria-label="Hide amounts">
+            <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.2 3.9M6.6 6.6A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+          </button>
           <button class="btn btn-ghost btn-icon connection-status" id="live-refresh-btn" type="button" title="Refresh live prices" aria-label="Refresh live prices">
             <svg class="connection-icon connection-icon-online" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 6v3l4-4-4-4v3c-4.42 0-8 3.58-8 8 0 1.57.46 3.03 1.24 4.26L6.7 14.8c-.45-.83-.7-1.79-.7-2.8 0-3.31 2.69-6 6-6zm6.76 1.74L17.3 9.2c.44.84.7 1.79.7 2.8 0 3.31-2.69 6-6 6v-3l-4 4 4 4v-3c4.42 0 8-3.58 8-8 0-1.57-.46-3.03-1.24-4.26z"/></svg>
             <svg class="connection-icon connection-icon-offline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 18h10.7a3.8 3.8 0 0 0 .8-7.5A6.2 6.2 0 0 0 7 7.8a4.7 4.7 0 0 0-2.1 8.9"/><path d="m4 4 16 16"/></svg>
@@ -178,6 +186,11 @@
                 <span><strong>Simulate a sale</strong><small id="tax-open-sim-meta">See the tax before you sell</small></span>
                 <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
               </button>
+              <button class="settings-row" id="tax-open-year" type="button" data-open-year-review="">
+                <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+                <span><strong>Year overview</strong><small id="tax-open-year-meta">Everything for your tax return, ready to print</small></span>
+                <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+              </button>
               <button class="settings-row" id="tax-open-calc" type="button">
                 <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 11h1M12 11h1M15 11h.5M8.5 14.5h1M12 14.5h1M15 14.5v3M8.5 17.5h1M12 17.5h1"/></svg>
                 <span><strong>How it's calculated</strong><small>Gains, losses and the exemption</small></span>
@@ -204,6 +217,10 @@
             </div>
             <div class="panel-body tax-list-body" id="tax-sales"></div>
           </div>
+        </section>
+
+        <section class="view" id="view-plan">
+          <div class="bp" id="plan-page"></div>
         </section>
 
         <section class="view" id="view-history">
@@ -246,6 +263,10 @@
     <button class="mobile-tab" data-view="history" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
       <span>History</span>
+    </button>
+    <button class="mobile-tab" data-view="plan" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="m9 14.5 2 2 4-4"/></svg>
+      <span>Buy</span>
     </button>
     <button class="mobile-tab" data-view="tax" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.75" cy="9.75" r=".9" fill="currentColor" stroke="none"/><circle cx="14.25" cy="14.25" r=".9" fill="currentColor" stroke="none"/></svg>
@@ -336,104 +357,128 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
+      <div class="dialog-body">
 
-      <section class="settings-section" aria-labelledby="settings-display-title">
-        <div class="settings-kicker" id="settings-display-title">Display</div>
-        <div class="settings-group">
-          <div class="settings-row settings-row-static">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>
-            <span><strong>Appearance</strong><small>Auto follows your device</small></span>
-            <div class="seg seg-compact" id="theme-mode" role="group" aria-label="Appearance">
-              <button type="button" data-theme-mode="system">Auto</button>
-              <button type="button" data-theme-mode="light">Light</button>
-              <button type="button" data-theme-mode="dark">Dark</button>
+        <section class="settings-section" aria-labelledby="settings-display-title">
+          <div class="settings-kicker" id="settings-display-title">Display</div>
+          <div class="settings-group">
+            <div class="settings-row settings-row-static">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>
+              <span><strong>Appearance</strong><small>Auto follows your device</small></span>
+              <div class="seg seg-compact" id="theme-mode" role="group" aria-label="Appearance">
+                <button type="button" data-theme-mode="system">Auto</button>
+                <button type="button" data-theme-mode="light">Light</button>
+                <button type="button" data-theme-mode="dark">Dark</button>
+              </div>
+            </div>
+            <label class="settings-row">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.2 3.9M6.6 6.6A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.1-.9"/></svg>
+              <span><strong>Hide amounts</strong><small>Show percentages only, also from the eye at the top</small></span>
+              <input class="settings-switch" type="checkbox" id="hide-amounts" role="switch">
+            </label>
+            <label class="settings-row">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              <span><strong>Other brokers</strong><small>Include holdings outside DEGIRO</small></span>
+              <input class="settings-switch" type="checkbox" id="include-other-brokers" role="switch">
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-section" id="gmail-block" aria-labelledby="settings-mailbox-title">
+          <div class="settings-kicker" id="settings-mailbox-title">Mailbox</div>
+          <div class="settings-group">
+            <div class="settings-row settings-row-static" id="gmail-account" hidden>
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
+              <span><strong id="gmail-account-email"></strong><small id="gmail-account-meta"></small></span>
+              <span class="settings-status">Connected</span>
+            </div>
+            <button class="settings-row" id="gmail-scan-btn" type="button" hidden>
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
+              <span><strong>Scan confirmations</strong><small id="gmail-scan-meta">Import new DEGIRO fills</small></span>
+              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button class="settings-row" id="gmail-disconnect-btn" type="button" hidden>
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+              <span><strong>Disconnect</strong><small>Forget the stored app password</small></span>
+            </button>
+            <div class="settings-setup" id="gmail-setup">
+              <div class="preset-row">
+                <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="gmail">Gmail</button>
+                <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="outlook">Outlook</button>
+              </div>
+              <div class="form-group">
+                <label for="mailbox-user">Email address</label>
+                <input id="mailbox-user" type="email" autocomplete="username" placeholder="you@gmail.com">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="mailbox-host">Host</label>
+                  <input id="mailbox-host" type="text" value="imap.gmail.com" spellcheck="false">
+                </div>
+                <div class="form-group">
+                  <label for="mailbox-port">Port</label>
+                  <input id="mailbox-port" type="number" value="993">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="mailbox-password">App password</label>
+                <input id="mailbox-password" type="password" autocomplete="current-password" placeholder="Same Gmail app password as Easereader">
+              </div>
+              <div class="settings-setup-actions">
+                <label class="settings-check">
+                  <input id="mailbox-secure" type="checkbox" checked>
+                  <span>SSL/TLS</span>
+                </label>
+                <button class="btn btn-primary" id="gmail-save-credentials" type="button">Connect mailbox</button>
+              </div>
             </div>
           </div>
-          <label class="settings-row">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            <span><strong>Other brokers</strong><small>Include holdings outside DEGIRO</small></span>
-            <input class="settings-switch" type="checkbox" id="include-other-brokers" role="switch">
-          </label>
-        </div>
-      </section>
+          <p class="settings-hint" id="gmail-status-copy">Gmail address plus an app password. The inbox is read over IMAP.</p>
+        </section>
 
-      <section class="settings-section" id="gmail-block" aria-labelledby="settings-mailbox-title">
-        <div class="settings-kicker" id="settings-mailbox-title">Mailbox</div>
+        <section class="settings-section" id="mail-imports-block" aria-labelledby="settings-imports-title" hidden>
+          <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
+          <div class="settings-group" id="mail-imports"></div>
+          <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
+        </section>
+
+        <section class="settings-section" id="notify-block" aria-labelledby="settings-notify-title">
+        <div class="settings-kicker" id="settings-notify-title">Notifications</div>
         <div class="settings-group">
-          <div class="settings-row settings-row-static" id="gmail-account" hidden>
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
-            <span><strong id="gmail-account-email"></strong><small id="gmail-account-meta"></small></span>
-            <span class="settings-status">Connected</span>
-          </div>
-          <button class="settings-row" id="gmail-scan-btn" type="button" hidden>
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
-            <span><strong>Scan confirmations</strong><small id="gmail-scan-meta">Import new DEGIRO fills</small></span>
+          <label class="settings-row" id="notify-row">
+            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span><strong>On this phone</strong><small id="notify-meta">Big days, your week, new fills</small></span>
+            <input class="settings-switch" type="checkbox" id="notify-toggle" role="switch">
+          </label>
+          <button class="settings-row" id="notify-test-btn" type="button" hidden>
+            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
+            <span><strong>Send a test</strong><small>Check that this phone gets it</small></span>
             <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
           </button>
-          <button class="settings-row" id="gmail-disconnect-btn" type="button" hidden>
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
-            <span><strong>Disconnect</strong><small>Forget the stored app password</small></span>
-          </button>
-          <div class="settings-setup" id="gmail-setup">
-            <div class="preset-row">
-              <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="gmail">Gmail</button>
-              <button class="btn btn-outline btn-tiny" type="button" data-mail-preset="outlook">Outlook</button>
-            </div>
-            <div class="form-group">
-              <label for="mailbox-user">Email address</label>
-              <input id="mailbox-user" type="email" autocomplete="username" placeholder="you@gmail.com">
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="mailbox-host">Host</label>
-                <input id="mailbox-host" type="text" value="imap.gmail.com" spellcheck="false">
-              </div>
-              <div class="form-group">
-                <label for="mailbox-port">Port</label>
-                <input id="mailbox-port" type="number" value="993">
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="mailbox-password">App password</label>
-              <input id="mailbox-password" type="password" autocomplete="current-password" placeholder="Same Gmail app password as Easereader">
-            </div>
-            <div class="settings-setup-actions">
-              <label class="settings-check">
-                <input id="mailbox-secure" type="checkbox" checked>
-                <span>SSL/TLS</span>
-              </label>
-              <button class="btn btn-primary" id="gmail-save-credentials" type="button">Connect mailbox</button>
-            </div>
-          </div>
         </div>
-        <p class="settings-hint" id="gmail-status-copy">Gmail address plus an app password. The inbox is read over IMAP.</p>
-      </section>
-
-      <section class="settings-section" id="mail-imports-block" aria-labelledby="settings-imports-title" hidden>
-        <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
-        <div class="settings-group" id="mail-imports"></div>
-        <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
+        <p class="settings-hint" id="notify-hint">Percentages only, never amounts on your lock screen.</p>
       </section>
 
       <section class="settings-section" aria-labelledby="settings-data-title">
-        <div class="settings-kicker" id="settings-data-title">Data</div>
-        <div class="settings-group">
-          <button class="settings-row" id="update-market-btn" type="button">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
-            <span><strong>Update market data</strong><small>Refresh prices, FX rates and history</small></span>
-            <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-          </button>
-          <button class="settings-row" id="upload-tx-btn" type="button">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
-            <span><strong>Import Excel export</strong><small>Replaces all transactions with a DEGIRO export</small></span>
-            <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-          </button>
-          <button class="settings-row settings-row-danger" id="purge-btn" type="button">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
-            <span><strong>Purge all data</strong><small>Delete positions, transactions and prices</small></span>
-          </button>
-        </div>
-      </section>
+          <div class="settings-kicker" id="settings-data-title">Data</div>
+          <div class="settings-group">
+            <button class="settings-row" id="update-market-btn" type="button">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+              <span><strong>Update market data</strong><small>Refresh prices, FX rates and history</small></span>
+              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button class="settings-row" id="upload-tx-btn" type="button">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+              <span><strong>Import Excel export</strong><small>Replaces all transactions with a DEGIRO export</small></span>
+              <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button class="settings-row settings-row-danger" id="purge-btn" type="button">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
+              <span><strong>Purge all data</strong><small>Delete positions, transactions and prices</small></span>
+            </button>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 
@@ -447,37 +492,39 @@
         <h3 id="tax-sim-title">Simulate a sale</h3>
         <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <div class="tax-step" id="tax-step-pick">
-        <div class="settings-kicker">Which position?</div>
-        <div class="settings-group" id="tax-sim-positions"></div>
-        <p class="settings-hint">Priced at the latest known quote. Shares leave oldest first.</p>
-      </div>
-      <div class="tax-step" id="tax-step-amount" hidden>
-        <div class="tax-amount-head">
-          <label class="tax-qty-input">
-            <span class="tax-qty-prefix" id="tax-qty-prefix" hidden>€</span>
-            <input id="tax-sim-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0" aria-label="Amount to sell">
-            <span class="tax-qty-unit" id="tax-qty-unit">shares</span>
-          </label>
-          <div class="seg seg-compact" id="tax-sim-mode" role="group" aria-label="Amount in">
-            <button type="button" data-sim-mode="shares">Shares</button>
-            <button type="button" data-sim-mode="eur">€</button>
+      <div class="dialog-body">
+        <div class="tax-step" id="tax-step-pick">
+          <div class="settings-kicker">Which position?</div>
+          <div class="settings-group" id="tax-sim-positions"></div>
+          <p class="settings-hint">Priced at the latest known quote. Shares leave oldest first.</p>
+        </div>
+        <div class="tax-step" id="tax-step-amount" hidden>
+          <div class="tax-amount-head">
+            <label class="tax-qty-input">
+              <span class="tax-qty-prefix" id="tax-qty-prefix" hidden>€</span>
+              <input id="tax-sim-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0" aria-label="Amount to sell">
+              <span class="tax-qty-unit" id="tax-qty-unit">shares</span>
+            </label>
+            <div class="seg seg-compact" id="tax-sim-mode" role="group" aria-label="Amount in">
+              <button type="button" data-sim-mode="shares">Shares</button>
+              <button type="button" data-sim-mode="eur">€</button>
+            </div>
           </div>
+          <div class="tax-slider" id="tax-slider">
+            <div class="tax-slider-track" aria-hidden="true"><span class="tax-slider-fill"></span></div>
+            <span class="tax-slider-mark" id="tax-slider-mark" aria-hidden="true"></span>
+            <input id="tax-sim-range" type="range" min="0" max="1" step="1" value="0" aria-label="Shares to sell">
+          </div>
+          <div class="tax-slider-scale">
+            <span>0</span>
+            <span id="tax-slider-free-label"></span>
+            <span id="tax-slider-max">—</span>
+          </div>
+          <div class="seg tax-quick" id="tax-quick" role="group" aria-label="Quick amounts"></div>
+          <div class="settings-group tax-result" id="tax-sim-result"></div>
+          <p class="settings-hint" id="tax-sim-basis"></p>
+          <button class="btn btn-primary tax-sim-add" id="tax-sim-add" type="button" disabled>Add to plan</button>
         </div>
-        <div class="tax-slider" id="tax-slider">
-          <div class="tax-slider-track" aria-hidden="true"><span class="tax-slider-fill"></span></div>
-          <span class="tax-slider-mark" id="tax-slider-mark" aria-hidden="true"></span>
-          <input id="tax-sim-range" type="range" min="0" max="1" step="1" value="0" aria-label="Shares to sell">
-        </div>
-        <div class="tax-slider-scale">
-          <span>0</span>
-          <span id="tax-slider-free-label"></span>
-          <span id="tax-slider-max">—</span>
-        </div>
-        <div class="seg tax-quick" id="tax-quick" role="group" aria-label="Quick amounts"></div>
-        <div class="settings-group tax-result" id="tax-sim-result"></div>
-        <p class="settings-hint" id="tax-sim-basis"></p>
-        <button class="btn btn-primary tax-sim-add" id="tax-sim-add" type="button" disabled>Add to plan</button>
       </div>
     </div>
   </div>
@@ -489,21 +536,23 @@
         <h3 id="tax-calc-title">How it adds up</h3>
         <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <div class="settings-group" id="tax-breakdown"></div>
-      <section class="settings-section">
-        <div class="settings-kicker">Other brokers</div>
-        <div class="settings-group">
-          <label class="settings-row settings-row-static">
-            <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            <span><strong>Realised elsewhere</strong><small>Net result this year, loss as negative</small></span>
-            <span class="tax-adjust-field"><em>€</em><input id="tax-adjust" type="number" inputmode="decimal" step="any" placeholder="0" aria-label="Realised result at other brokers"></span>
-          </label>
-        </div>
-      </section>
-      <section class="settings-section">
-        <div class="settings-kicker">Rules</div>
-        <ul class="tax-rules-list" id="tax-rules-list"></ul>
-      </section>
+      <div class="dialog-body">
+        <div class="settings-group" id="tax-breakdown"></div>
+        <section class="settings-section">
+          <div class="settings-kicker">Other brokers</div>
+          <div class="settings-group">
+            <label class="settings-row settings-row-static">
+              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              <span><strong>Realised elsewhere</strong><small>Net result this year, loss as negative</small></span>
+              <span class="tax-adjust-field"><em>€</em><input id="tax-adjust" type="number" inputmode="decimal" step="any" placeholder="0" aria-label="Realised result at other brokers"></span>
+            </label>
+          </div>
+        </section>
+        <section class="settings-section">
+          <div class="settings-kicker">Rules</div>
+          <ul class="tax-rules-list" id="tax-rules-list"></ul>
+        </section>
+      </div>
     </div>
   </div>
 
@@ -514,8 +563,10 @@
         <h3 id="tax-sale-title">Sale</h3>
         <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <div id="tax-sale-body"></div>
-      <button class="btn btn-outline tax-sale-open" id="tax-sale-open" type="button" hidden>Open position</button>
+      <div class="dialog-body">
+        <div id="tax-sale-body"></div>
+        <button class="btn btn-outline tax-sale-open" id="tax-sale-open" type="button" hidden>Open position</button>
+      </div>
     </div>
   </div>
 
@@ -526,7 +577,53 @@
         <h3 id="flows-title">Money in</h3>
         <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <div id="flows-body"></div>
+      <div class="dialog-body">
+        <div id="flows-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay tax-overlay" id="mix-overlay">
+    <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="mix-title">
+      <div class="dialog-handle" aria-hidden="true"></div>
+      <div class="settings-head tax-sheet-head">
+        <button class="btn btn-ghost btn-icon" id="mix-back" type="button" aria-label="Back" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <h3 id="mix-title">Your mix</h3>
+        <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="dialog-body">
+        <div id="mix-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay tax-overlay" id="buys-overlay">
+    <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="buys-title">
+      <div class="dialog-handle" aria-hidden="true"></div>
+      <div class="settings-head tax-sheet-head">
+        <h3 id="buys-title">Your buys</h3>
+        <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="dialog-body">
+        <div id="buys-body"></div>
+      </div>
+    </div>
+  </div>
+  <div class="overlay tax-overlay" id="year-overlay">
+    <div class="dialog dialog-tax dialog-year" role="dialog" aria-modal="true" aria-labelledby="year-title">
+      <div class="dialog-handle" aria-hidden="true"></div>
+      <div class="settings-head">
+        <h3 id="year-title">Year in review</h3>
+        <span class="settings-head-actions">
+          <button class="btn btn-ghost btn-icon" id="year-print" type="button" aria-label="Print or save as PDF" title="Print or save as PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg></button>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </span>
+      </div>
+      <div class="dialog-body">
+        <div id="year-body"></div>
+      </div>
     </div>
   </div>
 

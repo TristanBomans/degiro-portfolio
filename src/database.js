@@ -145,6 +145,20 @@ function applySchema(d) {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Notifications already sent (one row per message key)
+    CREATE TABLE IF NOT EXISTS notification_log (
+      key TEXT PRIMARY KEY,
+      sent_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- Phones that receive web push (endpoint, keys and a hashed device token)
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      subscription TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS gmail_imports (
       message_id TEXT PRIMARY KEY,
       subject TEXT,

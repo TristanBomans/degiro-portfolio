@@ -34,6 +34,18 @@ Scan DEGIRO **transactiebevestiging** emails over IMAP. New fills are previewed 
 
 <p><img src="docs/screenshots/mobile-mailbox-scan.png" alt="Mobile mailbox scan" width="360"></p>
 
+## Monthly buy
+
+The **Buy** page reads your usual monthly amount and day from your buys. It shows the habit as one dot per month, and every buy month by month. Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each month the page then says what to buy, in whole shares, to move closer without selling. Targets are percentages of the funds you buy, or of everything you own.
+
+## Year overview
+
+From History or Tax: one calendar year with its result, money added, trades and holdings on 31 December. For the tax return it lists every sale with its FIFO pieces and the lots still open. Both export as CSV, and the overview prints.
+
+## Notifications
+
+Phones get web push from the server; turn it on per device in Settings. There is nothing to configure beyond that. Messages go out for a big market day, the week's result, your usual buy day, a monthly buy still missing five days later, and new DEGIRO fills in the mailbox. Only percentages reach the lock screen. Push needs HTTPS: set `DEGIRO_PORTFOLIO_PUBLIC_URL` so a plain-HTTP visit can point to the secure address.
+
 ## Run locally
 
 ```bash
@@ -47,9 +59,9 @@ Open [http://localhost:3000](http://localhost:3000). The SQLite database is stor
 npm test
 ```
 
-Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax; and accounts: claim links, VPN-only accounts, and each login reaching only its own database.
+Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax; the monthly buy and notifications; and accounts: claim links, VPN-only accounts, and each login reaching only its own database.
 
-The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `12-app.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
+The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `14-year.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
 
 ## Accounts
 

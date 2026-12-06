@@ -87,6 +87,7 @@
     if (name === 'portfolio') {
       requestAnimationFrame(() => valuationChart.draw());
     }
+    if (name === 'plan') loadPlan();
     requestAnimationFrame(updateCompactHeader);
   }
 

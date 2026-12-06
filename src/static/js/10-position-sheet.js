@@ -702,6 +702,7 @@
       state.performanceHoldings = data.holdings || [];
       lotChart.init();
       renderPositions();
+      renderPlan();
       if (!state.perfOverlayOpen) return;
       if (!findHolding(state.selectedHoldingKey)) {
         closePerformanceOverlay();

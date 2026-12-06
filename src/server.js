@@ -1,6 +1,11 @@
 const crypto = require('crypto');
 const express = require('express');
 const { appBundle } = require('./appBundle');
+const { detectMonthlyBuy, monthStatus, buyHabit, buyDayIn } = require('./plan');
+const notifierLib = require('./notifier');
+const { createPush, validSubscription, validToken } = require('./push');
+
+const { brusselsNow } = notifierLib;
 const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
@@ -1037,6 +1042,216 @@ app.post('/api/user-preferences', (req, res) => {
   }
 });
 
+// ─── Monthly plan ────────────────────────────────────────────────────
+function readPref(db, key, fallback) {
+  const row = db.prepare('SELECT value FROM user_preferences WHERE key = ?').get(key);
+  if (!row) return fallback;
+  try { return JSON.parse(row.value); } catch { return fallback; }
+}
+
+function writePref(db, key, value) {
+  db.prepare(`
+    INSERT INTO user_preferences (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+  `).run(key, JSON.stringify(value));
+}
+
+function readPlan(history, today) {
+  const db = getDb();
+  return {
+    monthly_amount: readPref(db, 'plan_monthly_amount', null),
+    targets: readPref(db, 'plan_targets', {}),
+    hold: readPref(db, 'plan_hold', []),
+    // Mixes saved before the choice existed split the funds you buy.
+    mix_mode: readPref(db, 'plan_mix_mode', 'buying'),
+    set_at: readPref(db, 'plan_set_at', null),
+    detected: detectMonthlyBuy(history, today),
+  };
+}
+
+function shiftMonthKey(monthKey, delta) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// What was bought at DEGIRO each month: fund, shares, euros and fee.
+function degiroBuysByMonth(db, months) {
+  const since = `${shiftMonthKey(brusselsNow().date.slice(0, 7), -(months - 1))}-01`;
+  const rows = db.prepare(`
+    SELECT t.date, t.quantity, t.total_eur, t.value_eur, t.fees_eur, s.id AS stock_id, s.name, s.yahoo_ticker, s.symbol
+    FROM transactions t JOIN stocks s ON s.id = t.stock_id
+    WHERE t.quantity > 0 AND t.date >= ?
+    ORDER BY t.date
+  `).all(since);
+  const out = {};
+  for (const t of rows) {
+    const key = t.date.slice(0, 7);
+    (out[key] ||= []).push({
+      date: t.date.slice(0, 10),
+      key: `s-${t.stock_id}`,
+      name: t.name,
+      ticker: t.yahoo_ticker || t.symbol,
+      shares: Number(t.quantity),
+      eur: round2(Math.abs(Number(t.total_eur) || 0) || Math.abs(Number(t.value_eur) || 0)),
+      fee: round2(Math.abs(Number(t.fees_eur) || 0)),
+    });
+  }
+  return out;
+}
+
+app.get('/api/plan', (req, res) => {
+  try {
+    const history = computeValuationHistory(includeOtherBrokers(req));
+    const today = brusselsNow().date;
+    const plan = readPlan(history, today);
+    const expected = plan.monthly_amount
+      ? { ...(plan.detected || {}), amount: plan.monthly_amount }
+      : plan.detected;
+    const month = today.slice(0, 7);
+    res.json({
+      ...plan,
+      today,
+      expected,
+      this_month: monthStatus(history, today, expected),
+      habit: buyHabit(history, today),
+      invested: history.invested?.length ? history.invested[history.invested.length - 1] : 0,
+      buy_day: expected?.day ? buyDayIn(month, expected.day) : null,
+      next_buy_day: expected?.day ? buyDayIn(shiftMonthKey(month, 1), expected.day) : null,
+      buys: degiroBuysByMonth(getDb(), 36),
+    });
+  } catch (err) {
+    console.error('Plan error:', err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/plan', (req, res) => {
+  try {
+    const db = getDb();
+    const { monthly_amount: amount, targets, hold, mix_mode: mixMode } = req.body || {};
+    if (mixMode !== undefined) {
+      if (!['portfolio', 'buying'].includes(mixMode)) return res.status(400).json({ success: false, message: 'Mix mode is portfolio or buying' });
+      writePref(db, 'plan_mix_mode', mixMode);
+    }
+    if (amount !== undefined) {
+      const value = amount === null || amount === '' ? null : Number(amount);
+      if (value !== null && !(value > 0 && value < 1e7)) return res.status(400).json({ success: false, message: 'Monthly amount must be a positive number' });
+      writePref(db, 'plan_monthly_amount', value);
+    }
+    if (targets !== undefined) {
+      if (!targets || typeof targets !== 'object') return res.status(400).json({ success: false, message: 'Targets must be an object' });
+      const clean = {};
+      for (const [key, weight] of Object.entries(targets)) {
+        const w = Number(weight);
+        if (typeof key === 'string' && key.length < 120 && w > 0 && w <= 100) clean[key] = Math.round(w * 100) / 100;
+      }
+      writePref(db, 'plan_targets', clean);
+      // From here the plan counts the buys toward this mix.
+      if (Object.keys(clean).length) writePref(db, 'plan_set_at', brusselsNow().date);
+    }
+    // Positions to keep as they are: no buys, and never a sale.
+    if (hold !== undefined) {
+      if (!Array.isArray(hold)) return res.status(400).json({ success: false, message: 'Hold must be a list' });
+      writePref(db, 'plan_hold', [...new Set(hold.filter((key) => typeof key === 'string' && key.length < 120))].slice(0, 100));
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Save plan error:', err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ─── Notifications ───────────────────────────────────────────────────
+// ─── Year overview ──────────────────────────────────────────────────────
+// The trades of one calendar year: how many buys and sells, what they cost
+// or paid, the fees, per product. The values and the market result come from
+// the valuation history in the browser; holdings at year end from time-travel.
+app.get('/api/year-review/:year', (req, res) => {
+  const year = Number(req.params.year);
+  if (!Number.isInteger(year) || year < 1990 || year > 2100) {
+    return res.status(400).json({ success: false, message: 'Invalid year' });
+  }
+  const rows = getDb().prepare(`
+    SELECT t.date, t.quantity, t.total_eur, t.value_eur, t.fees_eur, s.id AS stock_id, s.name, s.isin
+    FROM transactions t JOIN stocks s ON s.id = t.stock_id
+    WHERE t.date >= ? AND t.date < ?
+    ORDER BY t.date
+  `).all(`${year}-01-01`, `${year + 1}-01-01`);
+  const side = () => ({ count: 0, eur: 0, fees: 0 });
+  const totals = { buys: side(), sells: side() };
+  const products = new Map();
+  const buyDays = new Set();
+  for (const t of rows) {
+    const qty = Number(t.quantity) || 0;
+    if (!qty) continue;
+    const key = qty > 0 ? 'buys' : 'sells';
+    const eur = Math.abs(Number(t.total_eur) || 0) || Math.abs(Number(t.value_eur) || 0);
+    const fees = Math.abs(Number(t.fees_eur) || 0);
+    totals[key].count += 1;
+    totals[key].eur += eur;
+    totals[key].fees += fees;
+    if (qty > 0) buyDays.add(t.date.slice(0, 10));
+    if (!products.has(t.stock_id)) {
+      products.set(t.stock_id, { stock_id: t.stock_id, name: t.name, isin: t.isin, buys: side(), sells: side() });
+    }
+    const product = products.get(t.stock_id)[key];
+    product.count += 1;
+    product.eur += eur;
+    product.fees += fees;
+  }
+  const round = (o) => ({ count: o.count, eur: round2(o.eur), fees: round2(o.fees) });
+  res.json({
+    success: true,
+    year,
+    buys: round(totals.buys),
+    sells: round(totals.sells),
+    fees: round2(totals.buys.fees + totals.sells.fees),
+    buy_days: buyDays.size,
+    products: [...products.values()]
+      .map((p) => ({ ...p, buys: round(p.buys), sells: round(p.sells) }))
+      .sort((a, b) => (b.buys.eur + b.sells.eur) - (a.buys.eur + a.sells.eur)),
+  });
+});
+
+// ─── Phone notifications (web push) ────────────────────────────────────
+const push = createPush();
+
+app.get('/api/push/config', (_req, res) => {
+  res.json({ success: true, publicKey: push.publicKey(getDb()), publicUrl: config.PUBLIC_URL || null });
+});
+
+app.post('/api/push/subscribe', (req, res) => {
+  const { subscription, token } = req.body || {};
+  if (!validSubscription(subscription) || !validToken(token)) {
+    return res.status(400).json({ success: false, message: 'Not a valid push subscription' });
+  }
+  const result = push.register(getDb(), subscription, token);
+  if (result === 'conflict') return res.status(409).json({ success: false, message: 'Subscription belongs to another device' });
+  if (result === 'full') return res.status(429).json({ success: false, message: 'Too many phones registered' });
+  res.json({ success: true, active: true });
+});
+
+app.post('/api/push/unsubscribe', (req, res) => {
+  const { endpoint, token } = req.body || {};
+  push.unregister(getDb(), endpoint, token);
+  res.json({ success: true, active: false });
+});
+
+app.post('/api/push/status', (req, res) => {
+  const { endpoint, token } = req.body || {};
+  res.json({ success: true, active: push.isActive(getDb(), endpoint, token) });
+});
+
+app.post('/api/push/test', async (req, res) => {
+  const { endpoint, token } = req.body || {};
+  const result = await push.test(getDb(), endpoint, token);
+  if (result === 'missing') return res.status(404).json({ success: false, message: 'This phone is not signed up' });
+  if (result === 'limited') return res.status(429).json({ success: false, message: 'Wait a few seconds before the next test' });
+  if (result !== 'sent') return res.status(502).json({ success: false, message: 'The push service did not take it, try again' });
+  res.json({ success: true });
+});
+
 // ─── Manual / other-broker holdings ──────────────────────────────────
 app.get('/api/manual-holdings', (_req, res) => {
   const db = getDb();
@@ -1545,15 +1760,16 @@ app.get('/api/portfolio-summary', (req, res) => {
 });
 
 // ─── Portfolio valuation history ─────────────────────────────────────
-app.get('/api/portfolio-valuation-history', (req, res) => {
+// Daily value, net invested and open cost of the whole portfolio. Also read
+// by the monthly plan and the notifier, not only by the chart.
+function computeValuationHistory(includeManual) {
   const db = getDb();
-  const includeManual = includeOtherBrokers(req);
 
   const allTransactions = db.prepare('SELECT * FROM transactions ORDER BY date').all();
   const manualHoldings = includeManual ? db.prepare('SELECT * FROM manual_holdings').all() : [];
 
   if (!allTransactions.length && !manualHoldings.length) {
-    return res.json({ dates: [], invested: [], open_cost: [], values: [] });
+    return { dates: [], invested: [], open_cost: [], values: [] };
   }
 
   const hasDegiro = allTransactions.length > 0;
@@ -1596,7 +1812,7 @@ app.get('/api/portfolio-valuation-history', (req, res) => {
   dateSet.add(today);
 
   const priceDates = Array.from(dateSet).sort();
-  if (!priceDates.length) return res.json({ dates: [], invested: [], open_cost: [], values: [] });
+  if (!priceDates.length) return { dates: [], invested: [], open_cost: [], values: [] };
 
   // Load DEGIRO prices
   const priceByStock = {};
@@ -1724,7 +1940,11 @@ app.get('/api/portfolio-valuation-history', (req, res) => {
     valueSeries.push(Math.round(totalValueEur * 100) / 100);
   }
 
-  res.json({ dates, invested: investedSeries, open_cost: openCostSeries, values: valueSeries });
+  return { dates, invested: investedSeries, open_cost: openCostSeries, values: valueSeries };
+}
+
+app.get('/api/portfolio-valuation-history', (req, res) => {
+  res.json(computeValuationHistory(includeOtherBrokers(req)));
 });
 
 // ─── Upload transactions ─────────────────────────────────────────────
@@ -1858,39 +2078,46 @@ app.post('/api/gmail/disconnect', (_req, res) => {
   }
 });
 
+// Reads the mailbox and previews every fill in it, marking the ones already
+// in the portfolio. Shared by the Scan button and the notifier.
+async function scanMailboxFills() {
+  const emails = await gmail.fetchConfirmationEmails();
+
+  const fills = [];
+  const pendingFills = [];
+  const seenFills = new Map();
+  let emailsFailed = 0;
+  const parseErrors = [];
+
+  for (const email of emails) {
+    try {
+      const rows = parseConfirmationEmail(email.raw, `${email.id}.eml`);
+      if (!rows.length) {
+        emailsFailed++;
+        parseErrors.push(`No transactions parsed from ${email.subject || email.id}`);
+        continue;
+      }
+      for (const [index, { row, duplicate }] of previewConfirmationRows(rows, seenFills).entries()) {
+        const fill = serializeFill(email.id, email.subject || '', row, duplicate, index);
+        fills.push(fill);
+        pendingFills.push({ ...fill, row });
+      }
+    } catch (err) {
+      emailsFailed++;
+      parseErrors.push(err.message);
+      console.error(`Mailbox confirmation parse failed for ${email.id}:`, err.message);
+    }
+  }
+
+  pendingFills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
+  fills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
+  return { fills, pendingFills, emailsFailed, parseErrors };
+}
+
 app.post('/api/gmail/scan', async (req, res) => {
   try {
     prunePendingImports();
-    const emails = await gmail.fetchConfirmationEmails();
-
-    const fills = [];
-    const pendingFills = [];
-    const seenFills = new Map();
-    let emailsFailed = 0;
-    const parseErrors = [];
-
-    for (const email of emails) {
-      try {
-        const rows = parseConfirmationEmail(email.raw, `${email.id}.eml`);
-        if (!rows.length) {
-          emailsFailed++;
-          parseErrors.push(`No transactions parsed from ${email.subject || email.id}`);
-          continue;
-        }
-        for (const [index, { row, duplicate }] of previewConfirmationRows(rows, seenFills).entries()) {
-          const fill = serializeFill(email.id, email.subject || '', row, duplicate, index);
-          fills.push(fill);
-          pendingFills.push({ ...fill, row });
-        }
-      } catch (err) {
-        emailsFailed++;
-        parseErrors.push(err.message);
-        console.error(`Mailbox confirmation parse failed for ${email.id}:`, err.message);
-      }
-    }
-
-    pendingFills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
-    fills.sort((a, b) => `${b.date || ''}T${b.time || ''}`.localeCompare(`${a.date || ''}T${a.time || ''}`));
+    const { fills, pendingFills, emailsFailed, parseErrors } = await scanMailboxFills();
 
     const token = crypto.randomBytes(16).toString('hex');
     pendingMailboxImports.set(token, { fills: pendingFills, createdAt: Date.now() });
@@ -2309,9 +2536,12 @@ function sumPieces(pieces) {
   return { proceeds_eur: sum('proceeds_eur'), basis_eur: sum('basis_eur'), gain_eur: sum('gain_eur') };
 }
 
-function computeCapitalGains(db) {
+// `until` (YYYY-MM-DD) stops the books at that close: the sales up to then
+// and the lots still open, oldest first, as they stood that day.
+function computeCapitalGains(db, { until = null } = {}) {
   const { globalRates, historicalRates } = loadExchangeRates(db);
-  const allTransactions = db.prepare('SELECT * FROM transactions').all();
+  const allTransactions = db.prepare('SELECT * FROM transactions').all()
+    .filter((t) => !until || (t.date || '').slice(0, 10) <= until);
   const rateFor = buildStockRateResolver(allTransactions, globalRates, historicalRates);
   const sales = [];
   const positions = [];
@@ -2357,8 +2587,10 @@ function computeCapitalGains(db) {
         date: day,
         key: `s-${stock.id}`,
         name: stock.name,
+        isin: stock.isin || null,
         symbol: stock.yahoo_ticker || stock.symbol,
         quantity: roundQty(sellQty),
+        fees_eur: round2(Math.abs(Number(t.fees_eur) || 0)),
         price: t.price,
         currency: t.currency,
         ...sumPieces(pieces),
@@ -2369,13 +2601,14 @@ function computeCapitalGains(db) {
     const open = lots.filter((lot) => lot.qty > 1e-8);
     if (!open.length) continue;
     const latest = db.prepare(
-      'SELECT close, currency, date FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL ORDER BY date DESC LIMIT 1'
-    ).get(stock.id);
+      'SELECT close, currency, date FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL AND substr(date, 1, 10) <= ? ORDER BY date DESC LIMIT 1'
+    ).get(stock.id, until || '9999-12-31');
     const latestDay = latest ? (latest.date || '').split('T')[0] : null;
     positions.push({
       key: `s-${stock.id}`,
       is_manual: false,
       name: stock.name,
+      isin: stock.isin || null,
       symbol: stock.yahoo_ticker || stock.symbol,
       shares: roundQty(open.reduce((s, lot) => s + lot.qty, 0)),
       price_eur: latest ? latest.close * rateFor(stock.id, latest.currency || stock.currency, latestDay) : null,
@@ -2392,7 +2625,7 @@ function computeCapitalGains(db) {
 
   // Other-broker holdings have no sale history; they are only offered to
   // the simulator as a single lot.
-  for (const manual of enrichManualHoldings(db)) {
+  for (const manual of until ? [] : enrichManualHoldings(db)) {
     if (!(manual.shares > 0)) continue;
     const acquired = (manual.purchase_date || '').split('T')[0] || null;
     const photo = photoPriceRow(db, 'manual_holding_prices', 'manual_holding_id', manual.id);
@@ -2424,9 +2657,10 @@ function computeCapitalGains(db) {
   return { rules: CAPITAL_GAINS, sales, positions, warnings: [...new Set(warnings)] };
 }
 
-app.get('/api/capital-gains', (_req, res) => {
+app.get('/api/capital-gains', (req, res) => {
   try {
-    res.json(computeCapitalGains(getDb()));
+    const until = /^\d{4}-\d{2}-\d{2}$/.test(req.query.until || '') ? req.query.until : null;
+    res.json(computeCapitalGains(getDb(), { until }));
   } catch (err) {
     console.error('Capital gains failed', err);
     res.status(500).json({ error: err.message });
@@ -2902,4 +3136,12 @@ initDb();
 app.listen(config.PORT, config.HOST, () => {
   console.log(`DEGIRO Portfolio running on http://${config.HOST}:${config.PORT}`);
   startHourlyLiveRefreshJob();
+  notifierLib.createNotifier({
+    getDb,
+    push,
+    computeHistory: () => computeValuationHistory(config.INCLUDE_OTHER_BROKERS_DEFAULT),
+    readPlan,
+    scanMailbox: () => (gmail.getStatus().connected ? scanMailboxFills() : null),
+    runEach: forEachDatabase,
+  }).start();
 });

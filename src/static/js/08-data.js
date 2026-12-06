@@ -10,6 +10,7 @@
       state.portfolioHistoryDates = data.dates;
       state.latestPortfolioHistoryData = data;
       renderHistory(data);
+      renderPlan();
 
       valuationChart.init();
       renderChartRangeButtons();

@@ -96,6 +96,8 @@
       }
     });
     $('live-refresh-btn').addEventListener('click', () => refreshLivePrices(true));
+    $('hide-amounts').addEventListener('change', (e) => setHideAmounts(e.target.checked));
+    $('hide-amounts-btn').addEventListener('click', () => setHideAmounts(!state.hideAmounts));
     $('include-other-brokers').addEventListener('change', async (e) => {
       state.includeOtherBrokers = e.target.checked;
       localStorage.setItem('includeOtherBrokers', String(state.includeOtherBrokers));
@@ -268,15 +270,31 @@
     });
   }
 
+  // A tapped notification opens the app on its page: #plan, or #scan for
+  // new fills (Settings, where the mailbox scan lives).
+  function openFromHash() {
+    const target = window.location.hash.slice(1);
+    if (!target) return;
+    history.replaceState(history.state, '', window.location.pathname + window.location.search);
+    if (target === 'plan') setView('plan');
+    if (target === 'scan') openSettings();
+  }
+
   async function initialize() {
     initTheme();
+    syncHideAmountsControls();
     bindEvents();
     bindTaxEvents();
+    bindPlanEvents();
+    bindNotifyEvents();
+    bindYearReviewEvents();
+    bindDialogScrollEdges();
     bindTouchFeedback();
     bindSheetSwipes();
     renderHoldingChangeMode();
     renderLotRangeButtons();
     setInterval(checkServerStatus, 5000);
+    window.addEventListener('hashchange', openFromHash);
 
     initIncludeOtherBrokers();
     const [cachedSummary, cachedChart] = await Promise.all([
@@ -312,6 +330,7 @@
       loadOtherBrokersPanel(),
       loadGmailStatus(),
       loadCapitalGains(),
+      loadPlan(),
     ]);
 
     state.hasData = Boolean(
@@ -322,6 +341,7 @@
     updateEmptyState();
     setLoading('', false);
 
+    openFromHash();
     await refreshLivePrices(false);
     if (state.livePricesInterval) clearInterval(state.livePricesInterval);
     state.livePricesInterval = setInterval(() => refreshLivePrices(false), 60 * 60 * 1000);

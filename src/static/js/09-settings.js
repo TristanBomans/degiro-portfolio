@@ -2,8 +2,21 @@
     const overlay = $(id);
     clearTimeout(Number(overlay.dataset.closeTimer));
     overlay.classList.remove('is-closing');
-    resetSheetSwipe(overlay.querySelector('.dialog'));
+    const dialog = overlay.querySelector('.dialog');
+    resetSheetSwipe(dialog);
+    const body = dialog?.querySelector(':scope > .dialog-body');
+    if (body) body.scrollTop = 0;
+    dialog?.classList.remove('is-scrolled');
     overlay.classList.add('show');
+  }
+
+  // A hairline under a sheet's fixed head once its body scrolls.
+  function bindDialogScrollEdges() {
+    document.querySelectorAll('.dialog > .dialog-body').forEach((body) => {
+      body.addEventListener('scroll', () => {
+        body.parentElement.classList.toggle('is-scrolled', body.scrollTop > 2);
+      }, { passive: true });
+    });
   }
 
   function closeOverlay(id) {
@@ -23,6 +36,7 @@
     requestAnimationFrame(() => syncSegIndicator($('theme-mode')));
     loadGmailStatus();
     loadMailImports();
+    loadPushSettings();
   }
 
   async function loadMailImports() {
@@ -398,4 +412,153 @@
     } catch (err) {
       showToast(`Error purging: ${err.message}`, false);
     }
+  }
+
+  // ─── Phone notifications (web push) ───────────────────────────────────
+  // Like TasKatya: allow notifications once and the server pushes to this
+  // phone. A random device token proves the subscription is this phone's.
+
+  const pushState = { config: null, subscription: null, active: false, busy: false };
+
+  function pushDeviceToken() {
+    let token = localStorage.getItem('pushDeviceToken');
+    if (!token) {
+      token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('pushDeviceToken', token);
+    }
+    return token;
+  }
+
+  function pushSupport() {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const supported = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    if (!window.isSecureContext) return { ok: false, why: 'Needs the HTTPS address of the app.' };
+    if (ios && !standalone) return { ok: false, why: 'On iPhone: Share → Add to Home Screen, open it from there and turn this on.' };
+    if (!supported) return { ok: false, why: 'This browser cannot receive notifications. Try Safari or Chrome.' };
+    return { ok: true };
+  }
+
+  async function pushRequest(path, body) {
+    const resp = await fetch(`/api/push/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw Object.assign(new Error(result.message || 'That did not work, try again'), { status: resp.status });
+    return result;
+  }
+
+  function urlBase64ToBytes(value) {
+    const padded = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`.replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
+  }
+
+  function renderPushSettings() {
+    const support = pushSupport();
+    const toggle = $('notify-toggle');
+    toggle.checked = pushState.active;
+    toggle.disabled = !support.ok || pushState.busy;
+    $('notify-row').classList.toggle('is-disabled', !support.ok);
+    $('notify-test-btn').hidden = !pushState.active;
+    const hint = $('notify-hint');
+    const secureUrl = pushState.config?.publicUrl;
+    if (!window.isSecureContext && secureUrl?.startsWith('https://')) {
+      hint.innerHTML = `Open <a href="${escapeHtml(secureUrl)}">${escapeHtml(new URL(secureUrl).host)}</a> to turn this on.`;
+      return;
+    }
+    hint.textContent = support.ok
+      ? 'Percentages only, never amounts on your lock screen.'
+      : support.why;
+  }
+
+  async function loadPushSettings() {
+    const support = pushSupport();
+    renderPushSettings();
+    try {
+      if (!pushState.config) pushState.config = await (await fetch('/api/push/config')).json();
+    } catch { /* the hint stays generic */ }
+    if (!support.ok) {
+      renderPushSettings();
+      return;
+    }
+    try {
+      const registration = await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+      pushState.subscription = await registration.pushManager.getSubscription();
+      pushState.active = false;
+      if (pushState.subscription && localStorage.getItem('pushDeviceToken')) {
+        const status = await pushRequest('status', { endpoint: pushState.subscription.endpoint, token: pushDeviceToken() });
+        pushState.active = Boolean(status.active);
+      }
+    } catch (err) {
+      console.error('Failed to load push status', err);
+    }
+    renderPushSettings();
+  }
+
+  async function subscribePush() {
+    const registration = await navigator.serviceWorker.ready;
+    const options = { userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(pushState.config.publicKey) };
+    let subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe(options);
+    try {
+      await pushRequest('subscribe', { subscription: subscription.toJSON(), token: pushDeviceToken() });
+    } catch (err) {
+      if (err.status !== 409) throw err;
+      // Signed up under another token before: start over with a fresh one.
+      await subscription.unsubscribe();
+      subscription = await registration.pushManager.subscribe(options);
+      await pushRequest('subscribe', { subscription: subscription.toJSON(), token: pushDeviceToken() });
+    }
+    return subscription;
+  }
+
+  async function togglePush() {
+    if (pushState.busy) return;
+    const turnOn = !pushState.active;
+    // Ask in the tap itself: Safari only allows it inside the user gesture.
+    const permission = turnOn ? Notification.requestPermission() : Promise.resolve('granted');
+    pushState.busy = true;
+    renderPushSettings();
+    try {
+      if (turnOn) {
+        if (await permission !== 'granted') throw new Error('Notifications are blocked. Allow them in the phone settings.');
+        if (!pushState.config?.publicKey) pushState.config = await (await fetch('/api/push/config')).json();
+        pushState.subscription = await subscribePush();
+        pushState.active = true;
+        showToast('Notifications on for this phone', true);
+      } else if (pushState.subscription) {
+        await pushRequest('unsubscribe', { endpoint: pushState.subscription.endpoint, token: pushDeviceToken() });
+        await pushState.subscription.unsubscribe();
+        pushState.subscription = null;
+        pushState.active = false;
+        showToast('Notifications off for this phone', true);
+      }
+    } catch (err) {
+      showToast(err.message, false);
+    } finally {
+      pushState.busy = false;
+      renderPushSettings();
+    }
+  }
+
+  function bindNotifyEvents() {
+    $('notify-toggle').addEventListener('change', (e) => {
+      e.target.checked = pushState.active;
+      togglePush();
+    });
+    $('notify-test-btn').addEventListener('click', async () => {
+      if (!pushState.subscription) return;
+      try {
+        await pushRequest('test', { endpoint: pushState.subscription.endpoint, token: pushDeviceToken() });
+        showToast('Test sent, check your phone', true);
+      } catch (err) {
+        if (err.status === 404) {
+          pushState.active = false;
+          renderPushSettings();
+        }
+        showToast(err.message, false);
+      }
+    });
   }
