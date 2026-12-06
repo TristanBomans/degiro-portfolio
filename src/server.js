@@ -78,19 +78,21 @@ app.use(express.json());
 // one database to anyone who can reach it, as before.
 const accountsEnabled = Boolean(config.CLERK_SECRET_KEY && config.CLERK_PUBLISHABLE_KEY);
 const accounts = accountsEnabled ? openAccounts(config.DB_DIR) : null;
+const isOnVpn = createNetworkCheck({ header: config.VPN_HEADER, value: config.VPN_HEADER_VALUE });
 let accountGate = null;
 
-app.get('/api/auth/config', (_req, res) => {
+app.get('/api/auth/config', (req, res) => {
   res.json({
     accounts: accountsEnabled,
     publishable_key: accountsEnabled ? config.CLERK_PUBLISHABLE_KEY : null,
+    // How the proxy says this request came in; also lets the setup be checked.
+    on_vpn: isOnVpn(req),
   });
 });
 
 if (accountsEnabled) {
   setRequireContext(true);
   const { clerkMiddleware, getAuth, clerkClient } = require('@clerk/express');
-  const isOnVpn = createNetworkCheck({ header: config.VPN_HEADER, value: config.VPN_HEADER_VALUE });
   accountGate = createAccountGate({
     accounts,
     isOnVpn,
