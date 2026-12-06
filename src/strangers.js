@@ -10,14 +10,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * accounts: the registry. Returns the ids it removed (or would remove).
  */
 async function pruneStrangers({ clerk, accounts, olderThanMs = DAY_MS, now = Date.now(), dryRun = false }) {
-  const owners = new Set(accounts.list().map((a) => a.ownerUserId).filter(Boolean));
+  const owners = accounts.memberIds();
   const strangers = [];
   for (let offset = 0; ; offset += 100) {
     // eslint-disable-next-line no-await-in-loop
     const page = await clerk.users.getUserList({ limit: 100, offset, orderBy: '+created_at' });
     const users = page.data || page;
     for (const user of users) {
-      if (owners.has(user.id)) continue;
+      if (owners.has(user.id)) continue; // owner or someone it was shared with
       if (now - user.createdAt < olderThanMs) continue;
       strangers.push(user);
     }

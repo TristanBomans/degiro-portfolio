@@ -116,10 +116,15 @@
       message('This link does not work', esc(info.data.message || 'Ask for a new link.'), { signOut: false, action: '<a class="btn btn-primary" href="/">Continue</a>' });
       return new Promise(() => {});
     }
-    const { name, vpn_only: vpnOnly } = info.data.account;
-    const el = message(`Open “${name}” with this login?`,
-      `The portfolio <strong>${esc(name)}</strong> moves to <strong>${esc(userLabel())}</strong>. From now on you open it by signing in with this account.${vpnOnly ? ' It only opens over the VPN.' : ''}`,
-      { action: '<button class="btn btn-primary" type="button" data-auth-claim>Link portfolio</button>' });
+    const { name, vpn_only: vpnOnly, role, shared_by: sharedBy } = info.data.account;
+    const vpnNote = vpnOnly ? ' It only opens over the VPN.' : '';
+    const el = role === 'owner'
+      ? message(`Open “${name}” with this login?`,
+        `The portfolio <strong>${esc(name)}</strong> moves to <strong>${esc(userLabel())}</strong>. From now on you open it by signing in with this account.${vpnNote}`,
+        { action: '<button class="btn btn-primary" type="button" data-auth-claim>Link portfolio</button>' })
+      : message(`Join “${name}”?`,
+        `${sharedBy ? `<strong>${esc(sharedBy)}</strong> shares` : 'You were invited to'} the portfolio <strong>${esc(name)}</strong>${sharedBy ? ' with you' : ''}, ${role === 'viewer' ? 'to view' : 'with full access'}. You open it by signing in as <strong>${esc(userLabel())}</strong>.${vpnNote}`,
+        { action: '<button class="btn btn-primary" type="button" data-auth-claim>Open portfolio</button>' });
     return new Promise((resolve) => {
       el.querySelector('[data-auth-claim]').addEventListener('click', async (event) => {
         event.currentTarget.disabled = true;
@@ -134,23 +139,107 @@
     });
   }
 
+  const ROLE_LABEL = { owner: 'Owner', full: 'Full access', viewer: 'View only' };
+  const PERSON_ICON = '<svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>';
+
   function accountSettings(account) {
     const head = document.querySelector('#settings-overlay .settings-head');
     if (!head || document.getElementById('settings-account')) return;
     const section = document.createElement('section');
     section.className = 'settings-section';
     section.id = 'settings-account';
+    const roleNote = account.role === 'owner' ? '' : ` · ${ROLE_LABEL[account.role]}`;
     section.innerHTML = `
       <div class="settings-kicker">Account</div>
       <div class="settings-group">
         <div class="settings-row settings-row-static">
-          <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>
-          <span><strong>${esc(userLabel())}</strong><small>${esc(account.name)}${account.vpn_only ? ' · VPN only' : ''}</small></span>
+          ${PERSON_ICON}
+          <span><strong>${esc(userLabel())}</strong><small>${esc(account.name)}${roleNote}${account.vpn_only ? ' · VPN only' : ''}</small></span>
           <button class="btn btn-ghost" type="button" id="settings-signout">Sign out</button>
         </div>
-      </div>`;
+      </div>
+      ${account.role === 'owner' ? `
+      <div class="settings-kicker share-kicker">Shared with</div>
+      <div class="settings-group" id="share-people"></div>
+      <div class="settings-group share-invite">
+        <div class="settings-row settings-row-static">
+          <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><path d="M19 8v6M16 11h6"/></svg>
+          <span><strong>Invite someone</strong><small>A link for one person, valid 14 days</small></span>
+          <div class="seg seg-compact" id="share-role" role="group" aria-label="Access">
+            <button type="button" data-share-role="viewer" class="active" aria-pressed="true">View</button>
+            <button type="button" data-share-role="full" aria-pressed="false">Full</button>
+          </div>
+        </div>
+        <div class="settings-row settings-row-static share-link-row">
+          <input class="share-link" id="share-link" readonly placeholder="Create a link to share" aria-label="Invite link">
+          <button class="btn btn-primary" type="button" id="share-create">Create link</button>
+        </div>
+      </div>
+      <p class="settings-hint">View only sees everything but changes nothing. Full access can also import, scan mail and change settings.${account.vpn_only ? ' Everyone opens this portfolio over the VPN only.' : ''}</p>` : ''}`;
     head.after(section);
     section.querySelector('#settings-signout').addEventListener('click', () => clerk.signOut({ redirectUrl: '/' }));
+    if (account.role === 'owner') shareSettings(section);
+  }
+
+  function shareSettings(section) {
+    const people = section.querySelector('#share-people');
+    const link = section.querySelector('#share-link');
+    const create = section.querySelector('#share-create');
+    let role = 'viewer';
+
+    async function loadPeople() {
+      const { ok, data } = await api('/api/account/members');
+      if (!ok) return;
+      const others = data.members.filter((m) => !m.you);
+      people.innerHTML = others.length ? others.map((m) => `
+        <div class="settings-row settings-row-static">
+          ${PERSON_ICON}
+          <span><strong>${esc(m.label || 'Someone')}</strong><small>${ROLE_LABEL[m.role]}</small></span>
+          <button class="btn btn-ghost" type="button" data-share-remove="${esc(m.id)}" data-share-name="${esc(m.label || 'this person')}">Remove</button>
+        </div>`).join('') : '<div class="settings-row settings-row-static share-empty"><span><small>Only you have access.</small></span></div>';
+    }
+
+    section.querySelector('#share-role').addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-share-role]');
+      if (!btn) return;
+      role = btn.dataset.shareRole;
+      for (const b of section.querySelectorAll('[data-share-role]')) {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      }
+      link.value = '';
+      create.textContent = 'Create link';
+    });
+
+    create.addEventListener('click', async () => {
+      if (link.value) {
+        // A link is ready: share it (phones) or copy it.
+        if (navigator.share) {
+          navigator.share({ title: 'Portfolio', text: 'Open my portfolio with this link:', url: link.value }).catch(() => {});
+        } else {
+          await navigator.clipboard?.writeText(link.value).catch(() => {});
+          link.select();
+          create.textContent = 'Copied';
+        }
+        return;
+      }
+      create.disabled = true;
+      const { ok, data } = await api('/api/account/invites', { role });
+      create.disabled = false;
+      if (!ok) { link.value = ''; link.placeholder = data.message || 'Could not create a link'; return; }
+      link.value = data.url;
+      create.textContent = navigator.share ? 'Share' : 'Copy';
+    });
+
+    people.addEventListener('click', async (event) => {
+      const btn = event.target.closest('[data-share-remove]');
+      if (!btn || !confirm(`Remove ${btn.dataset.shareName}? They can no longer open this portfolio.`)) return;
+      btn.disabled = true;
+      const res = await fetch(`/api/account/members/${encodeURIComponent(btn.dataset.shareRemove)}`, { method: 'DELETE' });
+      if (res.ok) loadPeople(); else btn.disabled = false;
+    });
+
+    loadPeople();
   }
 
   async function start() {
@@ -184,6 +273,8 @@
       return new Promise(() => {});
     }
     hideGate();
+    // View only: the controls that change data are hidden (the server refuses them anyway).
+    document.documentElement.classList.toggle('role-viewer', data.account.role === 'viewer');
     accountSettings(data.account);
   }
 

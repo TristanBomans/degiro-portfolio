@@ -23,8 +23,9 @@ test('a claim link gives an account to the first login that uses it, once', () =
 
   assert.equal(accounts.inspectClaim(token).name, 'Family');
   const claimed = accounts.claim(token, { userId: 'user_a', label: 'a@example.com' });
-  assert.equal(claimed.ownerUserId, 'user_a');
-  assert.equal(accounts.byOwner('user_a').id, 'family');
+  assert.equal(claimed.role, 'owner');
+  assert.equal(accounts.forUser('user_a').id, 'family');
+  assert.equal(accounts.owner('family').label, 'a@example.com');
 
   assert.throws(() => accounts.claim(token, { userId: 'user_b' }), { code: 'claim_used' });
   // A fresh link for an owned account cannot take it over.
@@ -96,6 +97,7 @@ async function serve(t) {
     return fetch(base + route, { method: payload ? 'POST' : 'GET', headers, body: payload })
       .then(async (r) => ({ status: r.status, body: await r.json() }));
   };
+  call.base = base;
   return { accounts, call, dir };
 }
 
@@ -190,3 +192,75 @@ test('logins without a portfolio are removed after a day; owners never', async (
 function plainIds(list) {
   return list.map((u) => u.id);
 }
+
+
+test('an owner shares a portfolio: full access or view only', async (t) => {
+  const { accounts, call } = await serve(t);
+  accounts.add({ id: 'home', name: 'Home' });
+  accounts.claim(accounts.createClaimLink('home'), { userId: 'user_owner', label: 'owner@example.com' });
+
+  // Only the owner makes share links.
+  const invite = await call('/api/account/invites', { user: 'user_owner', body: { role: 'viewer' } });
+  assert.equal(invite.status, 200);
+  const token = invite.body.url.split('/claim/')[1];
+  const info = await call('/api/account/claim-info', { user: 'user_partner', body: { token } });
+  assert.deepEqual([info.body.account.role, info.body.account.shared_by], ['viewer', 'owner@example.com']);
+  assert.equal((await call('/api/account/claim', { user: 'user_partner', body: { token } })).status, 200);
+
+  // Both logins open the same portfolio.
+  await call('/api/note', { user: 'user_owner', body: { note: 'shared' } });
+  assert.equal((await call('/api/note', { user: 'user_partner' })).body.note, 'shared');
+
+  // A viewer reads, but cannot change anything or share further.
+  const write = await call('/api/note', { user: 'user_partner', body: { note: 'nope' } });
+  assert.deepEqual([write.status, write.body.error], [403, 'read_only']);
+  assert.equal((await call('/api/account/invites', { user: 'user_partner', body: { role: 'full' } })).status, 403);
+  assert.equal((await call('/api/account/members', { user: 'user_partner' })).status, 403);
+
+  // Full access writes; the owner sees everyone and can take access away.
+  const full = (await call('/api/account/invites', { user: 'user_owner', body: { role: 'full' } })).body.url.split('/claim/')[1];
+  await call('/api/account/claim', { user: 'user_helper', body: { token: full } });
+  assert.equal((await call('/api/note', { user: 'user_helper', body: { note: 'by helper' } })).status, 200);
+  const people = (await call('/api/account/members', { user: 'user_owner' })).body.members;
+  assert.deepEqual(people.map((m) => m.role), ['owner', 'viewer', 'full']);
+
+  const res = await fetch(`${call.base}/api/account/members/user_partner`, { method: 'DELETE', headers: { 'x-test-user': 'user_owner' } });
+  assert.equal(res.status, 200);
+  assert.equal((await call('/api/note', { user: 'user_partner' })).body.error, 'no_account');
+  // The owner stays.
+  assert.throws(() => accounts.removeMember('home', 'user_owner'), { code: 'is_owner' });
+});
+
+test('sharing a VPN-only portfolio keeps it VPN-only for everyone', async (t) => {
+  const { accounts, call } = await serve(t);
+  accounts.add({ id: 'private', vpnOnly: true });
+  accounts.claim(accounts.createClaimLink('private'), { userId: 'user_owner', onVpn: true });
+  const token = accounts.createClaimLink('private', { role: 'full' });
+
+  assert.equal((await call('/api/account/claim', { user: 'user_partner', body: { token } })).body.error, 'vpn_only');
+  assert.equal((await call('/api/account/claim', { user: 'user_partner', vpn: true, body: { token } })).status, 200);
+  assert.equal((await call('/api/note', { user: 'user_partner' })).body.error, 'vpn_only');
+  assert.equal((await call('/api/note', { user: 'user_partner', vpn: true })).status, 200);
+});
+
+test('old registries move their owners into members', () => {
+  const dir = tempDir();
+  const Database = require('better-sqlite3');
+  const old = new Database(path.join(dir, 'accounts.db'));
+  old.exec(`
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, db_file TEXT NOT NULL UNIQUE, vpn_only INTEGER NOT NULL DEFAULT 0,
+      owner_user_id TEXT UNIQUE, owner_label TEXT, claimed_at TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE claim_links (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, used_by TEXT);
+    INSERT INTO accounts VALUES ('me', 'Me', 'me.db', 1, 'user_me', 'me@example.com', '2026-12-06T00:00:00Z', '2026-12-01T00:00:00Z');
+    INSERT INTO accounts VALUES ('open', 'Open', 'open.db', 0, NULL, NULL, NULL, '2026-12-01T00:00:00Z');
+  `);
+  old.close();
+  const accounts = openAccounts(dir);
+  assert.deepEqual(accounts.forUser('user_me'), { ...accounts.get('me'), role: 'owner' });
+  assert.equal(accounts.owner('me').label, 'me@example.com');
+  assert.equal(accounts.owner('open'), undefined);
+  // An owned portfolio takes share links; an unowned one only a claim link.
+  assert.ok(accounts.createClaimLink('me', { role: 'viewer' }));
+  assert.throws(() => accounts.createClaimLink('open', { role: 'viewer' }), { code: 'no_owner' });
+  accounts.close();
+});

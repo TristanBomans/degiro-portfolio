@@ -62,10 +62,13 @@ docker exec degiro-portfolio node src/accountsCli.js invite <id> --name "Name"  
 docker exec degiro-portfolio node src/accountsCli.js add <id> --name "Name"           # a new, empty portfolio
 docker exec degiro-portfolio node src/accountsCli.js add <id> --db degiro_portfolio.db # adopt an existing database
 docker exec degiro-portfolio node src/accountsCli.js link <id>                        # claim link, valid 14 days, single use
+docker exec degiro-portfolio node src/accountsCli.js share <id> [--view]              # give another login access to a portfolio
 docker exec degiro-portfolio node src/accountsCli.js vpn <id> on                      # only over the VPN
 docker exec degiro-portfolio node src/accountsCli.js list
 docker exec degiro-portfolio node src/accountsCli.js prune --dry-run                  # logins without a portfolio
 ```
+
+The owner of a portfolio can also share it from Settings → Account: a link for one more login, with full access or view only (view only reads everything and changes nothing). Shared access can be taken away there too.
 
 A VPN-only account answers only to requests the reverse proxy marks with `X-Portfolio-Entry: tailnet` (the header and value are set with `DEGIRO_PORTFOLIO_VPN_HEADER` and `DEGIRO_PORTFOLIO_VPN_HEADER_VALUE`). The proxy must set it itself on its VPN listener and overwrite it everywhere else, and the container must not be reachable any other way.
 

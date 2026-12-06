@@ -108,6 +108,7 @@ if (accountsEnabled) {
   setInterval(pruneJob, 6 * 60 * 60 * 1000).unref();
   setTimeout(pruneJob, 60 * 1000).unref();
   accountGate.accountRoutes(app, {
+    publicUrl: config.PUBLIC_URL,
     getUserLabel: async (userId) => {
       const user = await clerkClient.users.getUser(userId);
       return user.primaryEmailAddress?.emailAddress || [user.firstName, user.lastName].filter(Boolean).join(' ') || null;
