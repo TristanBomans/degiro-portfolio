@@ -1395,7 +1395,7 @@ app.get('/api/holdings', (req, res) => {
         symbol: h.symbol,
         name: h.name,
         isin: h.isin,
-        broker: h.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO',
+        broker: brokerOfStock(h),
         currency,
         degiro_currency: h.currency,
         shares: h.total_qty,
@@ -1948,6 +1948,11 @@ app.get('/api/portfolio-valuation-history', (req, res) => {
   res.json(computeValuationHistory(includeOtherBrokers(req)));
 });
 
+// Stocks come from DEGIRO unless a Saxo report brought them in.
+function brokerOfStock(stock) {
+  return stock.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO';
+}
+
 // ─── Upload transactions ─────────────────────────────────────────────
 app.post('/api/upload-transactions', uploadFile, async (req, res) => {
   try {
@@ -2418,6 +2423,7 @@ app.get('/api/performance', (req, res) => {
       const shared = {
         id: stock.id,
         is_manual: false,
+        broker: brokerOfStock(stock),
         name: stock.name,
         symbol: stock.symbol,
         yahoo_ticker: stock.yahoo_ticker,
@@ -2636,6 +2642,7 @@ function computeCapitalGains(db, { until = null } = {}) {
     positions.push({
       key: `s-${stock.id}`,
       is_manual: false,
+      broker: brokerOfStock(stock),
       name: stock.name,
       isin: stock.isin || null,
       symbol: stock.yahoo_ticker || stock.symbol,
@@ -3040,6 +3047,7 @@ app.get('/api/time-travel', (req, res) => {
     holdingsList.push({
       id: stock.id,
       is_manual: false,
+      broker: brokerOfStock(stock),
       name: stock.name,
       symbol: stock.symbol,
       isin: stock.isin,
