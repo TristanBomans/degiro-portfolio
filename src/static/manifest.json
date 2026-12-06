@@ -1,7 +1,7 @@
 {
-  "name": "DEGIRO Portfolio",
+  "name": "Portfolio",
   "short_name": "Portfolio",
-  "description": "DEGIRO portfolio tracking and visualization",
+  "description": "Portfolio tracking for DEGIRO and Saxo",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

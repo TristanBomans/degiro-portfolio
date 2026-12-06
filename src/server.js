@@ -1954,7 +1954,7 @@ app.post('/api/upload-transactions', uploadFile, async (req, res) => {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
 
     const filename = req.file.originalname.toLowerCase();
-    if (filename.endsWith('.pdf')) return importSaxoReport(req, res);
+    if (filename.endsWith('.pdf')) return await importSaxoReport(req, res);
     if (!filename.match(/\.(xlsx|xls)$/)) {
       return res.status(400).json({ success: false, message: 'Please upload a DEGIRO Excel file (.xlsx or .xls) or a Saxo transaction report (.pdf)' });
     }
