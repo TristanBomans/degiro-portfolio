@@ -243,51 +243,59 @@
       </div>`;
   }
 
-  function planAmountEditorHtml(plan) {
-    if (!state.planAmountOpen) return '';
-    const note = plan.monthly_amount ? 'Set by you. Empty it to follow your buys again.' : 'Follows your buys. Type an amount to fix it.';
+  // A one-off amount: for this month's buy, or for an extra one after it.
+  // Kept on this device until the month's buys change, so it survives a trip
+  // to DEGIRO and back but never carries over to the next buy.
+  const ONCE_KEY = 'bp-once';
+
+  function planOnce(plan) {
+    try {
+      const v = JSON.parse(localStorage.getItem(ONCE_KEY) || 'null');
+      if (v && v.month === plan.today.slice(0, 7) && v.bought === (plan.this_month?.bought || 0) && v.amount > 0) return v.amount;
+    } catch {
+      /* nothing stored */
+    }
+    return null;
+  }
+
+  function setPlanOnce(plan, amount) {
+    if (amount > 0) {
+      localStorage.setItem(ONCE_KEY, JSON.stringify({ month: plan.today.slice(0, 7), bought: plan.this_month?.bought || 0, amount }));
+    } else {
+      localStorage.removeItem(ONCE_KEY);
+    }
+  }
+
+  // The amount field. `label` says what the money is for; the note says the
+  // monthly amount stays, with a way to make this the monthly amount.
+  function planOnceEditorHtml(plan, label) {
+    const once = planOnce(plan);
+    const usual = plan.expected?.amount;
+    let note = usual ? `Just this once. Your monthly ${wholeEur(roundAmount(usual))} stays.` : 'Just this once.';
+    if (once && Math.round(once) !== Math.round(plan.monthly_amount || 0)) {
+      note += ` <button class="bp-link" type="button" data-plan-monthly="${Math.round(once)}">Make ${wholeEur(once)} my monthly amount</button>`;
+    } else if (!once && plan.monthly_amount) {
+      note += ` <button class="bp-link" type="button" data-plan-monthly="">Follow my buys again</button>`;
+    }
     return `
       <div class="bp-amount">
-        <label for="plan-amount">Monthly amount</label>
+        <label for="plan-once">${label}</label>
         <span class="tax-adjust-field plan-amount-field">
           <em aria-hidden="true">€</em>
-          <input id="plan-amount" type="number" inputmode="decimal" min="1" step="10" value="${plan.monthly_amount ?? ''}" placeholder="${plan.expected?.amount ? Math.round(plan.expected.amount) : '500'}">
+          <input id="plan-once" type="number" inputmode="decimal" min="1" step="50" value="${once ?? ''}" placeholder="${usual ? Math.round(usual) : '500'}">
         </span>
         <small>${note}</small>
       </div>`;
   }
 
-  // Not bought yet this month: what to buy.
-  function planBuyHtml(plan, all, parts) {
-    const amount = plan.expected?.amount;
+  // What to buy for `amount`, with the cost line and why. null when nothing
+  // on the list is below its target (or the money buys not one share).
+  function suggestionParts(plan, parts, amount, leftNote) {
     const targets = state.plan.targets;
-    const current = plan.today.slice(0, 7);
-    const amountBtn = `<button class="btn btn-outline" type="button" data-plan-amount>${state.planAmountOpen ? 'Done' : 'Other amount'}</button>`;
-    if (!amount) {
-      return `
-        <div class="bp-card">
-          <div class="bp-eyebrow">Buy this month</div>
-          <div class="bp-muted">After three months with a buy, the plan knows your usual amount. Or set one yourself.</div>
-          <div class="bp-btns">${amountBtn}</div>
-          ${planAmountEditorHtml(plan)}
-        </div>`;
-    }
     const { buys, spent, left } = planMath.suggestBuys(parts.buy, targets, amount, { outside: parts.outside });
+    if (!buys.length) return null;
     const byKey = new Map(parts.buy.map((p) => [p.key, p]));
     const scope = parts.whole ? 'everything you own' : 'the funds you buy';
-    if (!buys.length) {
-      const text = mixNeedsSelling(parts, targets)
-        ? 'Your targets leave less for the funds on hold than they already are. Buying alone cannot get there: lower a target or buy a held fund again.'
-        : 'Everything is on or above its target. Buy what you like, or keep the money for next month.';
-      return `
-        <div class="bp-card">
-          <div class="bp-eyebrow">Buy this month</div>
-          <div class="bp-big">Nothing needed</div>
-          <div class="bp-muted">${text}</div>
-          <div class="bp-btns">${amountBtn}</div>
-          ${planAmountEditorHtml(plan)}
-        </div>`;
-    }
     const fee = typicalOrderFee();
     const main = buys.reduce((a, b) => (b.eur > a.eur ? b : a));
     const p = byKey.get(main.key);
@@ -295,17 +303,80 @@
     const why = buys.length === 1
       ? `<b>Why:</b> ${escapeHtml(positionTitle(p.name))} is ${pct(now)} of ${scope}. Your target is ${pct(targets[p.key] || 0)}.`
       : `<b>Why:</b> these are furthest below your targets. ${escapeHtml(positionTitle(p.name))} is ${pct(now)} of ${scope}, target ${pct(targets[p.key] || 0)}.`;
+    return {
+      many: buys.length > 1,
+      lines: buys.map((b) => `<span>${formatShares(b.shares)} × ${escapeHtml(positionTitle(byKey.get(b.key).name))}</span>`).join(''),
+      cost: `${formatEur(spent)}${fee != null ? ` + ${formatEur(fee * buys.length)} fee` : ''}${left >= 1 ? ` · ${leftNote(left)}` : ''}`,
+      why,
+    };
+  }
+
+  function nothingNeededText(parts) {
+    return mixNeedsSelling(parts, state.plan.targets)
+      ? 'Your targets leave less for the funds on hold than they already are. Buying alone cannot get there: lower a target or buy a held fund again.'
+      : 'Everything is on or above its target. Buy what you like, or keep the money for later.';
+  }
+
+  const DEGIRO_BTN = '<a class="btn btn-primary" href="https://trader.degiro.nl/" target="_blank" rel="noopener">Open DEGIRO</a>';
+
+  // Not bought yet this month: what to buy.
+  function planBuyHtml(plan, all, parts) {
+    const once = planOnce(plan);
+    const amount = once || plan.expected?.amount;
+    const current = plan.today.slice(0, 7);
+    const amountBtn = `<button class="btn btn-outline" type="button" data-plan-amount>${state.planAmountOpen ? 'Done' : 'Other amount'}</button>`;
+    const editor = state.planAmountOpen ? planOnceEditorHtml(plan, 'Amount this month') : '';
+    const eyebrow = `<div class="bp-eyebrow">Buy this month${once ? ` · ${wholeEur(once)} this time` : ''}</div>`;
+    if (!amount) {
+      return `
+        <div class="bp-card">
+          ${eyebrow}
+          <div class="bp-muted">After three months with a buy, the plan knows your usual amount. Or type what you want to put in.</div>
+          <div class="bp-btns">${amountBtn}</div>
+          ${editor}
+        </div>`;
+    }
+    const s = suggestionParts(plan, parts, amount, (left) => `${wholeEur(left)} carries to ${planMonthName(planMath.shiftMonth(current, 1))}`);
+    if (!s) {
+      return `
+        <div class="bp-card">
+          ${eyebrow}
+          <div class="bp-big">Nothing needed</div>
+          <div class="bp-muted">${nothingNeededText(parts)}</div>
+          <div class="bp-btns">${amountBtn}</div>
+          ${editor}
+        </div>`;
+    }
     return `
       <div class="bp-card">
-        <div class="bp-eyebrow">Buy this month</div>
-        <div class="bp-big${buys.length > 1 ? ' is-list' : ''}">${buys.map((b) => `<span>${formatShares(b.shares)} × ${escapeHtml(positionTitle(byKey.get(b.key).name))}</span>`).join('')}</div>
-        <div class="bp-muted">${formatEur(spent)}${fee != null ? ` + ${formatEur(fee * buys.length)} fee` : ''}${left >= 1 ? ` · ${wholeEur(left)} carries to ${planMonthName(planMath.shiftMonth(current, 1))}` : ''}</div>
-        <div class="bp-why"><div>${why}</div></div>
-        <div class="bp-btns">
-          <a class="btn btn-primary" href="https://trader.degiro.nl/" target="_blank" rel="noopener">Open DEGIRO</a>
-          ${amountBtn}
-        </div>
-        ${planAmountEditorHtml(plan)}
+        ${eyebrow}
+        <div class="bp-big${s.many ? ' is-list' : ''}">${s.lines}</div>
+        <div class="bp-muted">${s.cost}</div>
+        <div class="bp-why"><div>${s.why}</div></div>
+        <div class="bp-btns">${DEGIRO_BTN}${amountBtn}</div>
+        ${editor}
+      </div>`;
+  }
+
+  // After this month's buy: room for an extra one, on the same mix.
+  function planExtraHtml(plan, parts) {
+    const once = planOnce(plan);
+    if (!state.planExtraOpen && !once) {
+      return '<div class="bp-btns"><button class="btn btn-outline" type="button" data-plan-extra>Buy extra</button></div>';
+    }
+    let body = '';
+    if (once) {
+      const s = suggestionParts(plan, parts, once, (left) => `${wholeEur(left)} left over`);
+      body = s
+        ? `<div class="bp-big is-list is-extra">${s.lines}</div><div class="bp-muted">${s.cost}</div><div class="bp-small bp-extra-why">${s.why}</div>`
+        : `<div class="bp-muted">${nothingNeededText(parts)}</div>`;
+    }
+    return `
+      <div class="bp-extra">
+        <div class="bp-between"><span class="bp-eyebrow">Extra buy</span><button class="bp-link" type="button" data-plan-extra>Close</button></div>
+        ${planOnceEditorHtml(plan, 'How much extra')}
+        ${body}
+        ${once ? `<div class="bp-btns">${DEGIRO_BTN}</div>` : ''}
       </div>`;
   }
 
@@ -364,6 +435,7 @@
         <div class="bp-big">${planMonthName(current)} is in.</div>
         <div class="bp-muted">${line}</div>
         ${effect || road ? `<div class="bp-why">${effect}${road}</div>` : ''}
+        ${planExtraHtml(plan, parts)}
       </div>`;
   }
 
@@ -975,7 +1047,28 @@
       if (e.target.closest('[data-plan-amount]')) {
         state.planAmountOpen = !state.planAmountOpen;
         renderPlan();
-        if (state.planAmountOpen) $('plan-amount')?.focus();
+        if (state.planAmountOpen) $('plan-once')?.focus();
+        return;
+      }
+      if (e.target.closest('[data-plan-extra]')) {
+        const open = !(state.planExtraOpen || planOnce(state.plan));
+        state.planExtraOpen = open;
+        if (!open) setPlanOnce(state.plan, null);
+        renderPlan();
+        if (open) $('plan-once')?.focus();
+        return;
+      }
+      const monthly = e.target.closest('[data-plan-monthly]');
+      if (monthly) {
+        // The field may have changed in this same tap; the stored amount is current.
+        const value = monthly.dataset.planMonthly === '' ? '' : String(Math.round(planOnce(state.plan) || Number(monthly.dataset.planMonthly)));
+        savePlan({ monthly_amount: value === '' ? null : Number(value) })
+          .then(() => {
+            setPlanOnce(state.plan, null);
+            renderPlan();
+            showToast(value === '' ? 'Monthly amount follows your buys again' : `Monthly amount is now ${wholeEur(Number(value))}`, true);
+          })
+          .catch((err) => showToast(err.message, false));
         return;
       }
       const history = e.target.closest('[data-plan-history]');
@@ -987,14 +1080,26 @@
         openBuysHistory(null);
       }
     });
-    page.addEventListener('change', async (e) => {
-      if (e.target.id !== 'plan-amount') return;
-      const value = e.target.value.trim();
-      try {
-        await savePlan({ monthly_amount: value === '' ? null : Number(value) });
-        showToast(value === '' ? 'Monthly amount follows your buys again' : 'Monthly amount saved', true);
-      } catch (err) {
-        showToast(err.message, false);
+    // Typing an amount and then tapping a button: the field's change comes
+    // on pointerdown, before the click. Redrawing then would swallow the
+    // click, so the redraw waits until the press is over.
+    let pressing = false;
+    let redraw = false;
+    page.addEventListener('pointerdown', () => { pressing = true; }, true);
+    const release = () => setTimeout(() => {
+      pressing = false;
+      if (redraw) {
+        redraw = false;
+        renderPlan();
       }
+    }, 0);
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    page.addEventListener('change', (e) => {
+      if (e.target.id !== 'plan-once') return;
+      const value = Number(e.target.value);
+      setPlanOnce(state.plan, value > 0 ? value : null);
+      if (pressing) redraw = true;
+      else renderPlan();
     });
   }

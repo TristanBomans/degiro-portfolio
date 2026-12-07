@@ -4746,7 +4746,7 @@ html.role-viewer :is(#sidebar-scan-btn, #settings-scan-btn, [data-settings-open=
   display: none !important;
 }
 
-html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-amount], .bp-start) {
+html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly], .bp-start) {
   display: none !important;
 }
 
@@ -5195,6 +5195,45 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-amount], 
 
 .bp-chip.is-on {
   box-shadow: inset 0 0 0 1.5px var(--foreground);
+}
+
+.bp-extra {
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.bp-extra .bp-between .bp-link {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+
+.bp-extra .bp-amount {
+  margin-top: 0.5rem;
+}
+
+.bp-big.is-extra {
+  margin-top: 0.85rem;
+  font-size: 1.15rem;
+}
+
+.bp-extra-why {
+  margin-top: 0.35rem;
+  line-height: 1.45;
+}
+
+.bp-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .bp-amount {

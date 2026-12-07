@@ -36,7 +36,7 @@ Scan DEGIRO **transactiebevestiging** emails over IMAP. New fills are previewed 
 
 ## Monthly buy
 
-The **Buy** page reads your usual monthly amount and day from your buys. It shows the habit as one dot per month, and every buy month by month. Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each month the page then says what to buy, in whole shares, to move closer without selling. Targets are percentages of the funds you buy, or of everything you own.
+The **Buy** page reads your usual monthly amount and day from your buys. It shows the habit as one dot per month, and every buy month by month. Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each month the page then says what to buy, in whole shares, to move closer without selling. Putting in more this time, or adding money after the month's buy, works the same: type the amount and the page splits it over the funds furthest from their target. Targets are percentages of the funds you buy, or of everything you own.
 
 ## Year overview
 
