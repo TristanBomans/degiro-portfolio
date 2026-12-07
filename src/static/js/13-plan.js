@@ -358,25 +358,35 @@
       </div>`;
   }
 
-  // After this month's buy: room for an extra one, on the same mix.
+  // After this month's buy: room for an extra one, on the same mix. Kept
+  // quiet: one row with the amount, then a plain list of what to buy.
   function planExtraHtml(plan, parts) {
     const once = planOnce(plan);
     if (!state.planExtraOpen && !once) {
-      return '<div class="bp-btns"><button class="btn btn-outline" type="button" data-plan-extra>Buy extra</button></div>';
+      return '<button class="bp-extra-open" type="button" data-plan-extra>+ Buy extra</button>';
     }
-    let body = '';
+    let body = '<div class="bp-extra-hint">Type an amount to see what to buy.</div>';
     if (once) {
       const s = suggestionParts(plan, parts, once, (left) => `${wholeEur(left)} left over`);
       body = s
-        ? `<div class="bp-big is-list is-extra">${s.lines}</div><div class="bp-muted">${s.cost}</div><div class="bp-small bp-extra-why">${s.why}</div>`
-        : `<div class="bp-muted">${nothingNeededText(parts)}</div>`;
+        ? `<div class="bp-extra-list">${s.lines}</div>
+           <div class="bp-extra-foot">
+             <span>${s.cost}</span>
+             <a class="bp-extra-go" href="https://trader.degiro.nl/" target="_blank" rel="noopener">Open DEGIRO</a>
+           </div>`
+        : `<div class="bp-extra-hint">${nothingNeededText(parts)}</div>`;
     }
     return `
       <div class="bp-extra">
-        <div class="bp-between"><span class="bp-eyebrow">Extra buy</span><button class="bp-link" type="button" data-plan-extra>Close</button></div>
-        ${planOnceEditorHtml(plan, 'How much extra')}
+        <div class="bp-extra-head">
+          <span class="bp-eyebrow">Extra buy</span>
+          <span class="tax-adjust-field plan-amount-field">
+            <em aria-hidden="true">€</em>
+            <input id="plan-once" type="number" inputmode="decimal" min="1" step="50" value="${once ?? ''}" placeholder="${Math.round(plan.expected?.amount || 500)}" aria-label="How much extra">
+          </span>
+          <button class="bp-extra-close" type="button" data-plan-extra aria-label="Close extra buy">×</button>
+        </div>
         ${body}
-        ${once ? `<div class="bp-btns">${DEGIRO_BTN}</div>` : ''}
       </div>`;
   }
 
