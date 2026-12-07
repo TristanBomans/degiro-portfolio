@@ -4967,9 +4967,38 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-amount], 
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  max-width: 40rem;
-  margin: 0 auto;
   font-variant-numeric: tabular-nums;
+}
+
+/* Wide screens: the page spans the same width as the other views. The
+   month's card and the habit sit left, the mix runs down the right. The
+   cards are always top, action, mix, habit (or top, habit, today, start). */
+@media (min-width: 1100px) {
+  .bp {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+  }
+
+  .bp > .bp-top {
+    grid-column: 1 / -1;
+  }
+
+  .bp > :nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .bp > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+  }
+
+  .bp > :nth-child(4) {
+    grid-column: 1;
+    grid-row: 3;
+  }
 }
 
 @media (max-width: 860px) {
