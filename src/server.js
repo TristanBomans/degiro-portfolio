@@ -16,7 +16,7 @@ const { openAccounts } = require('./accounts');
 const { createAccountGate, createNetworkCheck } = require('./auth');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
-const { processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
+const { clearDegiroTrades, processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
 const { createSaxoClient } = require('./saxoApi');
 const { syncSaxo, syncMessage } = require('./saxoSync');
 const gmail = require('./gmail');
@@ -2014,11 +2014,8 @@ app.post('/api/upload-transactions', uploadFile, async (req, res) => {
     }
     const db = getDb();
 
-    // Purge existing transaction data before importing
-    db.prepare('DELETE FROM stock_prices').run();
-    db.prepare('DELETE FROM transactions').run();
-    db.prepare('DELETE FROM import_batches').run();
-    db.prepare('DELETE FROM stocks').run();
+    // The export replaces what DEGIRO brought before; Saxo's trades stay.
+    clearDegiroTrades();
 
     const { newTransactions, updatedStocks, stockIdsToFetch } = await processTransactionFile(req.file.buffer, filename);
 

@@ -9,7 +9,7 @@ process.env.DEGIRO_PORTFOLIO_DB_DIR = dir;
 const { initDb, getDb } = require('../src/database');
 const { col } = require('../src/config');
 const { rowsFromLines, parseSaxoRows, saxoTradesToCanonical } = require('../src/saxo');
-const { importSaxoReport } = require('../src/importData');
+const { importSaxoReport, clearDegiroTrades } = require('../src/importData');
 
 // Positioned text the way the PDF gives it: one array per line, x per cell.
 const HEADER = [[28, 'Type'], [183, 'Instrument'], [377, 'Acties'], [656, 'Aantal'], [777, 'Cash']];
@@ -82,4 +82,26 @@ test('importing the same Saxo report twice adds nothing the second time', async 
   assert.equal(db.prepare('SELECT SUM(quantity) q FROM transactions').get().q, 35);
   assert.equal(db.prepare("SELECT SUM(amount) a FROM cash_movements WHERE type = 'deposit'").get().a, 4000);
   assert.equal(db.prepare("SELECT yahoo_ticker FROM stocks WHERE isin = 'BE0003717312'").get().yahoo_ticker, 'SOF.BR');
+});
+
+test('reading a DEGIRO export in again keeps the Saxo trades', async () => {
+  initDb();
+  const db = getDb();
+  await importSaxoReport(parseSaxoRows(rowsFromLines(REPORT)));
+  const saxoQty = db.prepare("SELECT SUM(quantity) q FROM transactions WHERE venue = 'Saxo'").get().q;
+  // A DEGIRO-only fund, and a DEGIRO buy of a fund Saxo holds too.
+  db.prepare("INSERT INTO stocks (symbol, name, isin, exchange, currency) VALUES ('IWDA', 'ISHARES CORE MSCI WORLD', 'IE00B4L5Y983', 'EAM', 'EUR')").run();
+  const world = db.prepare("SELECT id FROM stocks WHERE isin = 'IE00B4L5Y983'").get().id;
+  const em = db.prepare("SELECT id FROM stocks WHERE isin = 'IE00BKM4GZ66'").get().id;
+  const insert = db.prepare("INSERT INTO transactions (stock_id, date, quantity, price, currency, total_eur, venue, transaction_id) VALUES (?, '2026-01-05T10:00:00', ?, 10, 'EUR', -100, 'XAMS', ?)");
+  insert.run(world, 10, 'degiro-1');
+  insert.run(em, 4, 'degiro-2');
+  db.prepare("INSERT INTO stock_prices (stock_id, date, close) VALUES (?, '2026-01-05', 80)").run(world);
+
+  assert.equal(clearDegiroTrades(), 2);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM transactions WHERE venue != 'Saxo'").get().n, 0);
+  assert.equal(db.prepare("SELECT SUM(quantity) q FROM transactions").get().q, saxoQty);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM stocks WHERE isin = 'IE00B4L5Y983'").get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM stock_prices WHERE stock_id = ?').get(world).n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM stocks WHERE isin = 'IE00BKM4GZ66'").get().n, 1);
 });

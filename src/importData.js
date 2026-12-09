@@ -514,4 +514,21 @@ function processAccountFile(buffer) {
   return { newMovements, errors };
 }
 
-module.exports = { processTransactionFile, processSaxoPdf, importSaxoReport, importBatch, addSaxoCashMovements, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };
+/**
+ * Before a DEGIRO export is read in again: remove what DEGIRO brought (the
+ * export holds all of it), keep what came from Saxo, by report or by API.
+ * Products no trade points at any more go, with their prices.
+ */
+function clearDegiroTrades() {
+  const db = getDb();
+  return db.transaction(() => {
+    const removed = db.prepare("DELETE FROM transactions WHERE venue IS NULL OR venue != 'Saxo'").run().changes;
+    // Mail imports are DEGIRO fills: their batches went with them.
+    db.prepare('DELETE FROM import_batches WHERE id NOT IN (SELECT import_batch_id FROM transactions WHERE import_batch_id IS NOT NULL)').run();
+    db.prepare('DELETE FROM stock_prices WHERE stock_id NOT IN (SELECT stock_id FROM transactions)').run();
+    db.prepare('DELETE FROM stocks WHERE id NOT IN (SELECT stock_id FROM transactions)').run();
+    return removed;
+  })();
+}
+
+module.exports = { clearDegiroTrades, processTransactionFile, processSaxoPdf, importSaxoReport, importBatch, addSaxoCashMovements, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };
