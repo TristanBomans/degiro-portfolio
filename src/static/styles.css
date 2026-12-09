@@ -2333,10 +2333,23 @@ body.performance-overlay-open {
 .progress-bar span {
   display: block;
   height: 100%;
-  width: 0;
+  width: 35%;
   border-radius: inherit;
   background: var(--primary);
-  transition: width 240ms ease;
+  animation: progress-sweep 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar span {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 .overlay {

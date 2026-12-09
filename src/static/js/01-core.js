@@ -456,9 +456,10 @@
     setTimeout(() => el.classList.remove('show'), 4500);
   }
 
-  function showProgress(message, progress) {
+  // The server does not say how far along it is, so the bar only shows that
+  // something is running.
+  function showProgress(message) {
     $('progress-message').textContent = message;
-    $('progress-fill').style.width = `${progress}%`;
     $('progress-toast').classList.add('show');
   }
 

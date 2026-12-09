@@ -109,6 +109,26 @@
     }
   }
 
+  // After something changed the data (an import, a sync, an undo): fetch it
+  // all again in place, so you stay on the page you were on.
+  async function reloadAllData() {
+    const [summary, chartOk] = await Promise.all([
+      loadPortfolioSummary(),
+      loadPortfolioValuationChart(),
+      loadHoldings(),
+      loadPerformance(),
+      loadOtherBrokersPanel(),
+      loadCapitalGains(),
+      loadPlan(),
+    ]);
+    state.hasData = Boolean(
+      (summary && (summary.total_holdings > 0 || summary.current_value > 0))
+      || chartOk
+      || state.holdings.length
+    );
+    updateEmptyState();
+  }
+
   function updateEmptyState() {
     const empty = !state.hasData;
     $('empty-state').style.display = empty ? 'flex' : 'none';
@@ -122,31 +142,20 @@
     const formData = new FormData();
     formData.append('file', file);
     state.uploadInProgress = true;
-    let current = 10;
-    showProgress(startMessage, current);
-    const tick = setInterval(() => {
-      if (current < 90) {
-        current = Math.min(90, current + Math.random() * 12);
-        showProgress(current > 60 ? 'Fetching market prices…' : current > 30 ? 'Processing file…' : startMessage, current);
-      }
-    }, 500);
+    showProgress(startMessage);
     try {
       const resp = await fetch(endpoint, { method: 'POST', body: formData });
       const result = await resp.json();
-      clearInterval(tick);
       if (result.success) {
-        showProgress('Done', 100);
-        setTimeout(() => {
-          hideProgress();
-          showToast(result.message + ' — reloading…', true);
-          setTimeout(() => window.location.reload(), 1800);
-        }, 600);
+        showProgress('Loading the new data…');
+        await reloadAllData();
+        hideProgress();
+        showToast(result.message, true);
       } else {
         hideProgress();
         showToast(result.message, false);
       }
     } catch (err) {
-      clearInterval(tick);
       hideProgress();
       showToast(`Upload failed: ${err.message}`, false);
     } finally {
@@ -157,17 +166,15 @@
 
   async function updateMarketData() {
     state.uploadInProgress = true;
-    showToast('Fetching latest market data…', true);
+    showProgress('Fetching latest market data…');
     try {
       const resp = await fetch('/api/update-market-data', { method: 'POST' });
       const result = await resp.json();
-      if (result.success) {
-        showToast(result.message + ' — reloading…', true);
-        setTimeout(() => window.location.reload(), 1800);
-      } else {
-        showToast(result.message, false);
-      }
+      if (result.success) await reloadAllData();
+      hideProgress();
+      showToast(result.message, result.success);
     } catch (err) {
+      hideProgress();
       showToast(`Error updating market data: ${err.message}`, false);
     } finally {
       state.uploadInProgress = false;

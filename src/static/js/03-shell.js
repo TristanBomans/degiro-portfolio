@@ -215,7 +215,7 @@
         state.serverWasOffline = false;
         // Never got its data: start over. Otherwise fetch what may have changed.
         if (!state.initialized) window.location.reload();
-        else reloadPortfolioData();
+        else reloadAllData();
       }
       return true;
     } catch {
@@ -223,16 +223,6 @@
       state.serverWasOffline = true;
       return false;
     }
-  }
-
-  function reloadPortfolioData() {
-    return Promise.all([
-      loadPortfolioSummary(),
-      loadPortfolioValuationChart(),
-      loadHoldings(),
-      loadPerformance(),
-      loadCapitalGains(),
-    ]);
   }
 
   async function fetchServerConfig() {

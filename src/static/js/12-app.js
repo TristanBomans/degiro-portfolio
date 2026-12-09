@@ -313,23 +313,7 @@
     await loadUserPreferences();
     if (!hydrated) setLoading('Loading holdings, summary, and history…', true);
 
-    const [summary, chartOk] = await Promise.all([
-      loadPortfolioSummary(),
-      loadPortfolioValuationChart(),
-      loadHoldings(),
-      loadPerformance(),
-      loadOtherBrokersPanel(),
-      loadGmailStatus(),
-      loadCapitalGains(),
-      loadPlan(),
-    ]);
-
-    state.hasData = Boolean(
-      (summary && (summary.total_holdings > 0 || summary.current_value > 0))
-      || chartOk
-      || state.holdings.length
-    );
-    updateEmptyState();
+    await Promise.all([reloadAllData(), loadGmailStatus()]);
     setLoading('', false);
     state.initialized = true;
 

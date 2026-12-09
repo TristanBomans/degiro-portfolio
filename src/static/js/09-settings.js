@@ -204,8 +204,8 @@
       async () => {
         try {
           const result = await (await fetch(`/api/imports/${id}/undo`, { method: 'POST' })).json();
+          if (result.success) await Promise.all([reloadAllData(), loadMailImports()]);
           showToast(result.message || (result.success ? 'Import undone' : 'Undo failed'), result.success);
-          if (result.success) setTimeout(() => window.location.reload(), 1200);
         } catch (err) {
           showToast(`Undo failed: ${err.message}`, false);
         }
@@ -315,13 +315,15 @@
 
   async function syncSaxoNow() {
     state.uploadInProgress = true;
-    showProgress('Reading your Saxo account…', 40);
+    showProgress('Reading your Saxo account…');
     try {
       const result = await (await fetch('/api/saxo/sync', { method: 'POST' })).json();
+      await Promise.all([
+        loadSaxoStatus(),
+        result.success && (result.added || result.movements) ? reloadAllData() : null,
+      ]);
       hideProgress();
       showToast(result.message || 'Saxo sync failed', result.success);
-      await loadSaxoStatus();
-      if (result.success && (result.added || result.movements)) setTimeout(() => window.location.reload(), 1600);
     } catch (err) {
       hideProgress();
       showToast(`Saxo sync failed: ${err.message}`, false);
@@ -395,14 +397,7 @@
   async function scanGmailConfirmations() {
     setSidebarOpen(false);
     state.uploadInProgress = true;
-    let current = 12;
-    showProgress('Scanning mailbox confirmations…', current);
-    const tick = setInterval(() => {
-      if (current < 88) {
-        current = Math.min(88, current + Math.random() * 8);
-        showProgress('Reading DEGIRO confirmation emails…', current);
-      }
-    }, 600);
+    showProgress('Reading DEGIRO confirmation emails…');
     try {
       const resp = await fetch('/api/gmail/scan', {
         method: 'POST',
@@ -410,7 +405,6 @@
         body: JSON.stringify({}),
       });
       const result = await resp.json();
-      clearInterval(tick);
       hideProgress();
       if (!result.success) {
         showToast(result.message || 'Mailbox scan failed', false);
@@ -422,7 +416,6 @@
       }
       openScanPreview(result);
     } catch (err) {
-      clearInterval(tick);
       hideProgress();
       showToast(`Mailbox scan failed: ${err.message}`, false);
     } finally {
@@ -500,7 +493,7 @@
     }
     closeOverlay('scan-overlay');
     state.uploadInProgress = true;
-    showProgress('Adding selected fills…', 30);
+    showProgress('Adding selected fills…');
     try {
       const resp = await fetch('/api/gmail/import', {
         method: 'POST',
@@ -513,14 +506,9 @@
         showToast(result.message || 'Import failed', false);
         return;
       }
-      showProgress('Done', 100);
-      setTimeout(() => {
-        hideProgress();
-        showToast(result.message + (result.newTransactions ? ' — reloading…' : ''), true);
-        if (result.newTransactions > 0) {
-          setTimeout(() => window.location.reload(), 1600);
-        }
-      }, 400);
+      if (result.newTransactions > 0) await Promise.all([reloadAllData(), loadMailImports()]);
+      hideProgress();
+      showToast(result.message, true);
     } catch (err) {
       hideProgress();
       showToast(`Import failed: ${err.message}`, false);
