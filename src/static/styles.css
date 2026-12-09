@@ -2037,9 +2037,17 @@ body.performance-overlay-open {
 /* ─── Portfolio ─────────────────────────────────────────────────────── */
 
 
+/* The period above "Positions", as a kicker; it stays on a phone, where
+   the other Portfolio kickers are left out. */
 .positions-lens {
-  color: var(--muted-foreground);
+  margin-bottom: 0.1rem;
+  font-size: 0.6875rem;
   font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.positions-lens:empty {
+  display: none;
 }
 
 /* What sales inside the period added, so header = rows + this line. */

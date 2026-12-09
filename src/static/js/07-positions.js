@@ -187,7 +187,9 @@
       return;
     }
     const lens = isLatestSelection(win) ? LIST_LENS[state.selectedChartRange] : horizonLabel(win);
-    $('positions-lens').textContent = lens ? `· ${lens}` : '';
+    // The period the figures cover, small above the title like the other
+    // sections' kickers: "Today", "Past week", "March 2026".
+    $('positions-lens').textContent = lens ? lens.charAt(0).toUpperCase() + lens.slice(1) : '';
 
     const raw = source === 'holdings' ? rowsFromHoldings()
       : source === 'performance' ? rowsFromPerformance()
