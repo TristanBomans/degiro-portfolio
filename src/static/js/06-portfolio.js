@@ -439,6 +439,12 @@
   // Fund names read the same wherever they come from: DEGIRO's capitals and
   // abbreviations ("ISHARES S&P 500 INFO TECHNOLG SCTR UCITS ETF USD A") and
   // a broker's own spelling both become "S&P 500 Information Technology".
+  // Saxo's ("State St SPDR MSCI AllCntryWrld IM (Acc) UCITS ETF") is cut down
+  // the same way, its squeezed words included: "MSCI All Country World IMI".
   // The issuer sits in the avatar next to it; the share class in the sheet.
   const NAME_ACRONYMS = new Set(['MSCI', 'ESG', 'EM', 'IMI', 'STOXX', 'S&P', 'ETF', 'USA', 'US', 'UK', 'EU', 'FTSE', 'SRI', 'ACWI', 'REIT', 'AEX', 'DAX', 'CAC', 'EMU', 'II', 'III']);
-  const NAME_WORDS = { TECHNOLG: 'Technology', TECH: 'Tech', INFO: 'Information', SCTR: '', HLTHCR: 'Health Care', FINLS: 'Financials' };
+  const NAME_WORDS = { TECHNOLG: 'Technology', TECH: 'Tech', INFO: 'Information', SCTR: '', HLTHCR: 'Health Care', FINLS: 'Financials', ALLCNTRYWRLD: 'All Country World', IM: 'IMI' };
+  // Fund houses as names start with them, with their parent company or not.
+  const ISSUER_PREFIX = /^(?:(?:state\s+st(?:reet)?|ssga)\s+)?(?:ishares|amundi|lyxor|vanguard|db x-trackers|xtrackers|spdr|invesco|wisdomtree|vaneck)\b[\s-]*/i;
+  // The share class shows in the sheet, not in the name.
+  const SHARE_CLASS = /\s*\((?:acc|dist|inc|a|d)\)/gi;

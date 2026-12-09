@@ -233,3 +233,16 @@ test('the tax-free amount is the most you can sell without paying tax', () => {
   // Planned sales use up the room for the next one.
   assert.equal(app.taxFreeQty('s-9', [{ key: 's-9', qty: 400 }], 2026), 600);
 });
+
+test('fund names read the same from every broker', () => {
+  const { app } = loadApp();
+  const titles = {
+    'ISHARES S&P 500 INFO TECHNOLG SCTR UCITS ETF USD A': 'S&P 500 Information Technology',
+    'ISHARES CORE MSCI WORLD UCITS ETF USD (ACC)': 'Core MSCI World',
+    'AMUNDI STOXX EUROPE 600 ESG UCITS ETF ACC': 'STOXX Europe 600 ESG',
+    'State St SPDR MSCI AllCntryWrld IM (Acc) UCITS ETF': 'MSCI All Country World IMI',
+    'iShares Automation & Robotics UCITS ETF USD A': 'Automation & Robotics',
+    'ISHARES STOXX 50': 'STOXX 50',
+  };
+  for (const [name, title] of Object.entries(titles)) assert.equal(app.positionTitle(name), title, name);
+});

@@ -7,13 +7,18 @@
 
   function positionTitle(name) {
     const text = String(name || '').trim();
-    let title = ISSUER_MARKS.some(([pattern]) => pattern.test(text))
-      ? text.replace(/^(ishares|amundi|lyxor|vanguard|db x-trackers|xtrackers|spdr|invesco|wisdomtree|vaneck)\b[\s-]*/i, '')
-      : text;
+    let title = ISSUER_MARKS.some(([pattern]) => pattern.test(text)) ? text.replace(ISSUER_PREFIX, '') : text;
+    title = title.replace(SHARE_CLASS, '');
     const fund = title.match(/^(.*?)\s+(UCITS|ETF)\b/i);
     if (fund?.[1]) {
       title = fund[1];
-      if (title === title.toUpperCase()) title = title.split(/\s+/).map(titleWord).filter(Boolean).join(' ');
+      const words = title.split(/\s+/);
+      // All capitals (DEGIRO): every word gets its case back. Mixed case
+      // (Saxo, Yahoo): only the known squeezed words are written out.
+      title = (title === title.toUpperCase()
+        ? words.map(titleWord)
+        : words.map((word) => NAME_WORDS[word.toUpperCase()] ?? word)
+      ).filter(Boolean).join(' ');
     }
     return title || text;
   }
