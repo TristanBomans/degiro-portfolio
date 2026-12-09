@@ -61,7 +61,9 @@
       return;
     }
     const history = buildHistory(data);
-    if (!state.historyOpen) state.historyOpen = new Set([history.years[history.years.length - 1].year]);
+    // Every year starts closed: its bars already show the months, and a tap
+    // on the year (or a bar) opens them.
+    if (!state.historyOpen) state.historyOpen = new Set();
     const metric = (p) => (state.holdingChangeMode === 'eur' ? p.gain : (p.pct ?? 0));
 
     list.innerHTML = history.years.slice().reverse().map((year) => {

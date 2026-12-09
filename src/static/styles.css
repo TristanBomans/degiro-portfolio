@@ -3282,16 +3282,6 @@ html.dark .dialog {
     margin-bottom: 0.1rem;
   }
 
-  /* History: each year is a section of its own too. */
-  .history-year + .history-year {
-    border-top: 0.6rem solid var(--background);
-    box-shadow: inset 0 1px 0 var(--border);
-  }
-
-  .history-year:has(+ .history-year) {
-    border-bottom: 1px solid var(--border);
-  }
-
   .history-year-head {
     font-size: 1.0625rem;
   }
