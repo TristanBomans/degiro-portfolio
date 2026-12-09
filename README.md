@@ -111,4 +111,19 @@ The app listens on port `8000` inside the container. Persist the SQLite database
 2. In DEGIRO: Reports → Account statement → export Excel → **Upload account statement**
 3. Optional: connect a mailbox in Settings and **Scan mail** to add confirmation fills without wiping history
 
-Saxo: in SaxoTrader, Reports → Transactions, pick the whole period and save it as PDF, then upload that PDF the same way. Trades and deposits are added next to what is there, and uploading a newer full report later only adds what is new. Every day in the report must add up to its total or nothing is imported. Saxo prints names, no ISINs: known funds and shares map to their ISIN in `src/saxo.js`, others get a ticker from a name search.
+## Saxo
+
+Connect a Saxo account in Settings → Saxo: sign in at Saxo once and you come back to the app. From then on the server reads your trades and deposits a few times a day (07:00–23:00) through the Saxo OpenAPI and adds what is new, as an import you can undo. Nothing goes in unless it adds up: every transaction must take the cash balance from its before to its after amount, and the shares per fund must equal what Saxo holds. Today's trades follow the next morning, once Saxo has booked them. Phones with notifications on get a message for new Saxo trades. Once Saxo is connected, the Buy page links to Saxo instead of DEGIRO.
+
+The server needs a Saxo app. Make one at [developer.saxo](https://www.developer.saxo/openapi/appmanagement): first a simulation app, then **Live Apps → Request LIVE app** (for a funded personal account). Set its redirect URL to `<public URL>/saxo/callback`, and give the server:
+
+```bash
+SAXO_APP_KEY=...            # the app key
+SAXO_APP_SECRET=...         # the secret (leave out for a PKCE app)
+SAXO_ENV=live               # or sim, for the simulation environment
+DEGIRO_PORTFOLIO_PUBLIC_URL=https://invest.example.com   # or SAXO_REDIRECT_URI
+```
+
+Saxo keeps a sign-in alive only while it is refreshed (about every 20 minutes), which the server does by itself. After a longer stop, Settings asks to connect again; nothing already imported is lost. To check a connection from the server: `docker exec degiro-portfolio node src/saxoCli.js status|plan|dump [<account>]` (`plan` shows what a sync would add without adding it).
+
+Saxo PDF: in SaxoTrader, Reports → Transactions, pick the whole period and save it as PDF, then upload that PDF the same way. Trades and deposits are added next to what is there, and uploading a newer full report later only adds what is new. Every day in the report must add up to its total or nothing is imported. Saxo prints names, no ISINs: known funds and shares map to their ISIN in `src/saxo.js`, others get a ticker from a name search.

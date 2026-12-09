@@ -317,7 +317,20 @@
       : 'Everything is on or above its target. Buy what you like, or keep the money for later.';
   }
 
-  const DEGIRO_BTN = '<a class="btn btn-primary" href="https://trader.degiro.nl/" target="_blank" rel="noopener">Open DEGIRO</a>';
+  // Where the next buy happens: Saxo once it is connected (or all you hold
+  // is there), DEGIRO otherwise.
+  function buyBroker() {
+    const brokers = new Set((state.holdings || []).filter((h) => !h.is_manual).map((h) => h.broker || 'DEGIRO'));
+    if (state.saxo?.connected || (brokers.size && [...brokers].every((b) => b === 'Saxo'))) {
+      return { name: 'Saxo', url: 'https://www.saxotrader.com/' };
+    }
+    return { name: 'DEGIRO', url: 'https://trader.degiro.nl/' };
+  }
+
+  function brokerBtn(cls = 'btn btn-primary') {
+    const b = buyBroker();
+    return `<a class="${cls}" href="${b.url}" target="_blank" rel="noopener">Open ${b.name}</a>`;
+  }
 
   // Not bought yet this month: what to buy.
   function planBuyHtml(plan, all, parts) {
@@ -353,7 +366,7 @@
         <div class="bp-big${s.many ? ' is-list' : ''}">${s.lines}</div>
         <div class="bp-muted">${s.cost}</div>
         <div class="bp-why"><div>${s.why}</div></div>
-        <div class="bp-btns">${DEGIRO_BTN}${amountBtn}</div>
+        <div class="bp-btns">${brokerBtn()}${amountBtn}</div>
         ${editor}
       </div>`;
   }
@@ -372,7 +385,7 @@
         ? `<div class="bp-extra-list">${s.lines}</div>
            <div class="bp-extra-foot">
              <span>${s.cost}</span>
-             <a class="bp-extra-go" href="https://trader.degiro.nl/" target="_blank" rel="noopener">Open DEGIRO</a>
+             ${brokerBtn('bp-extra-go')}
            </div>`
         : `<div class="bp-extra-hint">${nothingNeededText(parts)}</div>`;
     }

@@ -41,6 +41,7 @@
   function onSettingsShown() {
     renderSettingsSummary();
     loadGmailStatus();
+    loadSaxoStatus();
     loadMailImports();
     loadPushSettings();
   }
@@ -100,6 +101,7 @@
     $('settings-value-display').textContent = state.hideAmounts ? `${theme} · Hidden` : theme;
     $('settings-value-notify').textContent = pushState.active ? 'On' : 'Off';
     $('settings-value-mailbox').textContent = $('gmail-account').hidden ? 'Off' : 'Connected';
+    $('settings-value-saxo').textContent = state.saxo?.connected ? 'Connected' : 'Off';
   }
 
   async function loadMailImports() {
@@ -182,6 +184,97 @@
       copy.textContent = 'Gmail address plus an app password. The inbox is read over IMAP.';
     }
     renderSettingsSummary();
+  }
+
+  // ─── Saxo ─────────────────────────────────────────────────────────
+
+  function shortWhen(iso) {
+    return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function loadSaxoStatus() {
+    try {
+      const status = await (await fetch('/api/saxo/status')).json();
+      if (!status.success) throw new Error(status.message || 'Failed to load Saxo status');
+      const wasConnected = Boolean(state.saxo?.connected);
+      state.saxo = status;
+      renderSaxoStatus(status);
+      if (wasConnected !== Boolean(status.connected)) renderPlan();
+    } catch (err) {
+      $('saxo-status-copy').textContent = `Could not load Saxo status: ${err.message}`;
+    }
+  }
+
+  function renderSaxoStatus(status) {
+    const last = status.last_sync;
+    $('saxo-account').hidden = !status.connected;
+    $('saxo-sync-btn').hidden = !status.connected;
+    $('saxo-disconnect-btn').hidden = !status.connected;
+    $('saxo-connect-btn').hidden = status.connected;
+    $('saxo-connect-btn').disabled = !status.configured;
+    $('saxo-connect-meta').textContent = status.lost ? 'The session ended: sign in again' : 'Sign in at Saxo once';
+    let copy = 'Trades and deposits then come in by themselves a few times a day, and only when they match what Saxo holds.';
+    if (status.connected) {
+      $('saxo-account-name').textContent = status.client_id ? `Saxo account ${status.client_id}` : 'Saxo account';
+      $('saxo-account-meta').textContent = `${status.environment === 'sim' ? 'Simulation · ' : ''}Since ${shortWhen(status.connected_at)}`;
+      $('saxo-sync-meta').textContent = last?.ok_at ? `Last sync ${shortWhen(last.ok_at)}` : 'Not synced yet';
+      copy = last?.error
+        ? `The last sync added nothing: ${last.error}`
+        : 'New trades and deposits come in by themselves a few times a day. Today\'s trades follow the next morning, once Saxo has booked them.';
+    } else if (!status.configured) {
+      copy = 'Saxo is not set up on this server yet: it needs a Saxo app key.';
+    } else if (status.lost) {
+      copy = `The Saxo session ended ${shortWhen(status.lost.at)}. Connect again to keep syncing; nothing that came in is lost.`;
+    }
+    $('saxo-status-copy').textContent = copy;
+    renderSettingsSummary();
+  }
+
+  async function connectSaxo() {
+    try {
+      const result = await (await fetch('/api/saxo/connect', { method: 'POST' })).json();
+      if (!result.success) {
+        showToast(result.message || 'Could not start the Saxo sign-in', false);
+        return;
+      }
+      window.location.href = result.url;
+    } catch (err) {
+      showToast(`Could not start the Saxo sign-in: ${err.message}`, false);
+    }
+  }
+
+  async function syncSaxoNow() {
+    state.uploadInProgress = true;
+    showProgress('Reading your Saxo account…', 40);
+    try {
+      const result = await (await fetch('/api/saxo/sync', { method: 'POST' })).json();
+      hideProgress();
+      showToast(result.message || 'Saxo sync failed', result.success);
+      await loadSaxoStatus();
+      if (result.success && (result.added || result.movements)) setTimeout(() => window.location.reload(), 1600);
+    } catch (err) {
+      hideProgress();
+      showToast(`Saxo sync failed: ${err.message}`, false);
+    } finally {
+      state.uploadInProgress = false;
+    }
+  }
+
+  function disconnectSaxo() {
+    openConfirm(
+      'Disconnect Saxo',
+      'Stop syncing with Saxo? The trades and deposits already in stay.',
+      'Disconnect',
+      async () => {
+        try {
+          const result = await (await fetch('/api/saxo/disconnect', { method: 'POST' })).json();
+          showToast(result.message || 'Saxo disconnected', result.success);
+          await loadSaxoStatus();
+        } catch (err) {
+          showToast(`Disconnect failed: ${err.message}`, false);
+        }
+      },
+    );
   }
 
   async function saveGmailCredentials() {

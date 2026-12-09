@@ -276,6 +276,12 @@
                   <span class="settings-value" id="settings-value-mailbox"></span>
                   <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                 </button>
+                <button class="settings-row settings-nav" type="button" data-settings-open="saxo">
+                  <span class="settings-tile" style="--tile: #1d4ed8" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg></span>
+                  <span><strong>Saxo</strong></span>
+                  <span class="settings-value" id="settings-value-saxo"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Portfolio data">
@@ -387,6 +393,32 @@
               <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
               <div class="settings-group" id="mail-imports"></div>
               <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
+            </section>
+          </div>
+          <div class="settings-page" data-settings-page="saxo" data-subtitle="Trades and deposits from Saxo" data-title="Saxo" hidden>
+            <section class="settings-section" id="saxo-block">
+              <div class="settings-group">
+                <div class="settings-row settings-row-static" id="saxo-account" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
+                  <span><strong id="saxo-account-name"></strong><small id="saxo-account-meta"></small></span>
+                  <span class="settings-status">Connected</span>
+                </div>
+                <button class="settings-row" id="saxo-sync-btn" type="button" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
+                  <span><strong>Sync now</strong><small id="saxo-sync-meta">Add new trades and deposits</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row" id="saxo-disconnect-btn" type="button" hidden>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+                  <span><strong>Disconnect</strong><small>Stop syncing, keep what is in</small></span>
+                </button>
+                <button class="settings-row" id="saxo-connect-btn" type="button">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+                  <span><strong>Connect Saxo</strong><small id="saxo-connect-meta">Sign in at Saxo once</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+              <p class="settings-hint" id="saxo-status-copy">Trades and deposits then come in by themselves a few times a day, and only when they match what Saxo holds.</p>
             </section>
           </div>
           <div class="settings-page" data-settings-page="brokers" data-subtitle="Holdings at other brokers" data-title="Other brokers" hidden>

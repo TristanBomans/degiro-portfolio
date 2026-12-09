@@ -204,7 +204,10 @@ async function importCanonicalRows(rows, scales = { priceScale: 1, eurScale: 1, 
     if (!existing) {
       const productName = row[col('product')] || '';
       const nativeCurrency = determineNativeCurrency(rows, productName);
-      tickerCache.set(isin, await getTickerForStock(isin, productName, nativeCurrency));
+      // Saxo's API names the listing (IMIE:xpar): better than a name search.
+      const hint = row.yahoo_ticker_hint || null;
+      tickerCache.set(isin, (isin.startsWith('SAXO:') && hint)
+        || await getTickerForStock(isin, productName, nativeCurrency) || hint);
     }
   }
 
@@ -314,9 +317,17 @@ async function processConfirmationRows(rows) {
     return { newTransactions: 0, updatedStocks: 0, skippedDuplicates: 0, stockIdsToFetch: [] };
   }
   rows.forEach(validateConfirmationRow);
+  return importBatch(rows, 'mail');
+}
+
+// Rows from one mail scan or one Saxo sync, as one batch that can be undone.
+async function importBatch(rows, source) {
+  if (!rows.length) {
+    return { newTransactions: 0, updatedStocks: 0, skippedDuplicates: 0, stockIdsToFetch: [], insertedLabels: [], batchId: null };
+  }
   const db = getDb();
   const batchId = db.prepare('INSERT INTO import_batches (source, created_at) VALUES (?, ?)')
-    .run('mail', new Date().toISOString()).lastInsertRowid;
+    .run(source, new Date().toISOString()).lastInsertRowid;
   try {
     const result = await importCanonicalRows(rows, { priceScale: 1, eurScale: 1, fxScale: 1 }, { batchId });
     if (result.newTransactions) {
@@ -381,7 +392,15 @@ async function processSaxoPdf(buffer) {
 
 async function importSaxoReport({ trades, cash, skipped }) {
   const result = await importCanonicalRows(saxoTradesToCanonical(trades, col));
+  return { ...result, newMovements: addSaxoCashMovements(cash), skipped };
+}
 
+/**
+ * Saxo deposits and withdrawals ({ date, description, amount }) that are not
+ * stored yet. Shared by the PDF report and the API, so either finds the
+ * other's rows.
+ */
+function addSaxoCashMovements(cash) {
   const db = getDb();
   const insert = db.prepare(`
     INSERT INTO cash_movements (date, time, value_date, description, currency, amount, balance, type)
@@ -401,8 +420,7 @@ async function importSaxoReport({ trades, cash, skipped }) {
       newMovements++;
     }
   })();
-
-  return { ...result, newMovements, skipped };
+  return newMovements;
 }
 
 /**
@@ -496,4 +514,4 @@ function processAccountFile(buffer) {
   return { newMovements, errors };
 }
 
-module.exports = { processTransactionFile, processSaxoPdf, importSaxoReport, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };
+module.exports = { processTransactionFile, processSaxoPdf, importSaxoReport, importBatch, addSaxoCashMovements, processAccountFile, processConfirmationEmail, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, parseDate };

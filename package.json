@@ -1,6 +1,6 @@
 {
   "name": "degiro-portfolio",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "DEGIRO portfolio tracking with a T3 Code design-language frontend",
   "main": "src/server.js",
   "scripts": {

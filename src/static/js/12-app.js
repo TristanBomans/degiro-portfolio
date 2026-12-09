@@ -44,6 +44,9 @@
     document.querySelectorAll('[data-mail-preset]').forEach((btn) => {
       btn.addEventListener('click', () => applyMailboxPreset(btn.dataset.mailPreset));
     });
+    $('saxo-connect-btn').addEventListener('click', () => connectSaxo());
+    $('saxo-sync-btn').addEventListener('click', () => syncSaxoNow());
+    $('saxo-disconnect-btn').addEventListener('click', () => disconnectSaxo());
     $('gmail-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('sidebar-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('settings-scan-btn').addEventListener('click', () => scanGmailConfirmations());
@@ -237,13 +240,25 @@
   }
 
   // A tapped notification opens the app on its page: #plan, or #scan for
-  // new fills (Settings, where the mailbox scan lives).
+  // new fills (Settings, where the mailbox scan lives). The Saxo sign-in
+  // comes back on #saxo, or #saxo-error=… when it did not work.
   function openFromHash() {
     const target = window.location.hash.slice(1);
     if (!target) return;
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
     if (target === 'plan') setView('plan');
     if (target === 'scan') openSettings();
+    if (target === 'saxo') {
+      openSettings('saxo');
+      loadSaxoStatus().then(() => {
+        const last = state.saxo?.last_sync;
+        showToast(last?.error ? `Saxo connected, but the first sync stopped: ${last.error}` : 'Saxo connected', !last?.error);
+      });
+    }
+    if (target.startsWith('saxo-error=')) {
+      openSettings('saxo');
+      showToast(`Saxo sign-in failed: ${decodeURIComponent(target.slice('saxo-error='.length))}`, false);
+    }
   }
 
   async function initialize() {
@@ -252,6 +267,8 @@
     bindEvents();
     // The mailbox status decides whether Scan mail shows, also before Settings opens.
     loadGmailStatus();
+    // Saxo connected: the Buy page sends you there instead of to DEGIRO.
+    loadSaxoStatus();
     bindTaxEvents();
     bindPlanEvents();
     bindNotifyEvents();

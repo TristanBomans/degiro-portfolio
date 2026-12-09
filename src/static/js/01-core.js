@@ -10,6 +10,7 @@
 
   const state = {
     holdings: [],
+    saxo: null,
     // Open Settings topic (null on the topic list) and where that list was scrolled.
     settingsPage: null,
     settingsRootScroll: 0,

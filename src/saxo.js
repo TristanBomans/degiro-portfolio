@@ -22,6 +22,7 @@ const KNOWN_INSTRUMENTS = {
   'ishares core msci world ucits etf': 'IE00B4L5Y983',
   'ishares core s&p 500 ucits etf': 'IE00B5BMR087',
   'vanguard ftse all-world ucits etf (acc)': 'IE00BK5BQT80',
+  'spdr msci acwi imi ucits etf': 'IE00B3YLTY66',
   'ackermans & van haaren nv': 'BE0003764785',
   'sofina sa': 'BE0003717312',
 };

@@ -10,12 +10,14 @@ const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
 const { config, col } = require('./config');
-const { getDb, initDb, setRequireContext } = require('./database');
+const { getDb, initDb, setRequireContext, runWithDb } = require('./database');
 const { openAccounts } = require('./accounts');
 const { createAccountGate, createNetworkCheck } = require('./auth');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuote, persistManualLivePriceSnapshot } = require('./priceFetcher');
-const { processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch } = require('./importData');
+const { processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
+const { createSaxoClient } = require('./saxoApi');
+const { syncSaxo, syncMessage } = require('./saxoSync');
 const gmail = require('./gmail');
 const { parseConfirmationEmail } = require('./parseConfirmationEmail');
 
@@ -1949,8 +1951,14 @@ app.get('/api/portfolio-valuation-history', (req, res) => {
 });
 
 // Stocks come from DEGIRO unless a Saxo report brought them in.
+// A fund bought at DEGIRO and at Saxo is one position: name both.
 function brokerOfStock(stock) {
-  return stock.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO';
+  const venues = getDb().prepare(`
+    SELECT SUM(venue = 'Saxo') AS saxo, SUM(venue IS NULL OR venue != 'Saxo') AS other
+    FROM transactions WHERE stock_id = ?
+  `).get(stock.id);
+  if (!venues?.saxo) return stock.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO';
+  return venues.other ? 'DEGIRO + Saxo' : 'Saxo';
 }
 
 // ─── Upload transactions ─────────────────────────────────────────────
@@ -2230,6 +2238,111 @@ app.post('/api/gmail/import', async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
+// ─── Saxo OpenAPI ────────────────────────────────────────────────────
+const saxo = createSaxoClient();
+
+function runSaxoSync() {
+  return syncSaxo(saxo, { importBatch, addCash: addSaxoCashMovements, fetchPrices: fetchPricesForStocks });
+}
+
+function saxoError(res, err) {
+  console.error('[Saxo]', err.message);
+  res.status(err.status && err.status < 600 ? err.status : 500).json({ success: false, code: err.code || 'error', message: err.message });
+}
+
+app.get('/api/saxo/status', (_req, res) => {
+  res.json({ success: true, ...saxo.status() });
+});
+
+// Starts the Saxo sign-in: the browser goes to Saxo and comes back on /saxo/callback.
+app.post('/api/saxo/connect', (_req, res) => {
+  try {
+    res.json({ success: true, url: saxo.startSignIn() });
+  } catch (err) {
+    saxoError(res, err);
+  }
+});
+
+app.post('/api/saxo/sync', async (_req, res) => {
+  try {
+    const result = await runSaxoSync();
+    res.json({ success: true, message: syncMessage(result), added: result.added, movements: result.movements, waiting: result.waiting });
+  } catch (err) {
+    saxoError(res, err);
+  }
+});
+
+app.post('/api/saxo/disconnect', (_req, res) => {
+  saxo.disconnect();
+  res.json({ success: true, message: 'Saxo disconnected' });
+});
+
+// Saxo sends the browser back here. Outside /api: the one-time state says
+// which portfolio started the sign-in, so no login is needed to land.
+app.get('/saxo/callback', async (req, res) => {
+  const back = (hash) => res.redirect(`/#${hash}`);
+  if (req.query.error) return back(`saxo-error=${encodeURIComponent(String(req.query.error_description || req.query.error))}`);
+  let entry;
+  try {
+    entry = saxo.takeState(req.query.state);
+  } catch (err) {
+    return back(`saxo-error=${encodeURIComponent(err.message)}`);
+  }
+  return runWithDb(entry.dbFile, async () => {
+    try {
+      await saxo.finishSignIn(req.query.code, entry);
+    } catch (err) {
+      console.error('[Saxo] Sign-in failed:', err.message);
+      return back(`saxo-error=${encodeURIComponent(err.message)}`);
+    }
+    try {
+      await runSaxoSync();
+    } catch (err) {
+      // Connected all the same; Settings shows what the sync said.
+      console.error('[Saxo] First sync failed:', err.message);
+    }
+    return back('saxo');
+  });
+});
+
+const SAXO_KEEPALIVE_MS = 4 * 60 * 1000;
+const SAXO_SYNC_EVERY_MS = 3 * 60 * 60 * 1000;
+let saxoJobRunning = false;
+
+// Keeps every Saxo session alive, and syncs a few times a day (07–23h).
+// New trades go to the phones like new mail fills do.
+async function saxoJob() {
+  if (saxoJobRunning || !saxo.configured()) return;
+  saxoJobRunning = true;
+  try {
+    await forEachDatabase(async (account) => {
+      const who = account ? ` for ${account.id}` : '';
+      try {
+        await saxo.keepAlive();
+        const status = saxo.status();
+        if (!status.connected) return;
+        const { hour } = brusselsNow();
+        const lastAt = status.last_sync?.at ? Date.parse(status.last_sync.at) : 0;
+        if (hour < 7 || hour >= 23 || Date.now() - lastAt < SAXO_SYNC_EVERY_MS) return;
+        const result = await runSaxoSync();
+        if (result.added) {
+          console.log(`[Saxo] Added ${result.added} trade(s)${who}`);
+          await push.broadcast(getDb(), {
+            title: `${result.added} new Saxo ${result.added === 1 ? 'trade' : 'trades'}`,
+            body: result.label,
+            tag: 'portfolio-saxo',
+            url: '/',
+          }).catch(() => null);
+        }
+      } catch (err) {
+        console.error(`[Saxo] Background job failed${who}:`, err.message);
+      }
+    });
+  } finally {
+    saxoJobRunning = false;
+  }
+}
 
 app.get('/api/imports', (_req, res) => {
   res.json({ success: true, imports: listImportBatches() });
@@ -3173,6 +3286,8 @@ initDb();
 app.listen(config.PORT, config.HOST, () => {
   console.log(`DEGIRO Portfolio running on http://${config.HOST}:${config.PORT}`);
   startHourlyLiveRefreshJob();
+  setInterval(saxoJob, SAXO_KEEPALIVE_MS).unref();
+  setTimeout(saxoJob, 5000).unref();
   notifierLib.createNotifier({
     getDb,
     push,
