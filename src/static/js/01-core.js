@@ -53,6 +53,7 @@
     livePricesInterval: null,
     hasData: false,
     serverWasOffline: false,
+    initialized: false,
     holdingChangeMode: localStorage.getItem('holdingChangeMode') === 'eur' ? 'eur' : 'pct',
     capitalGains: null,
     taxYear: new Date().getFullYear(),

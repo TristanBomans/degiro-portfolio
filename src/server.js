@@ -969,6 +969,9 @@ app.get('/api/ping', (_req, res) => {
     started: new Date(SERVER_START_TIME).toISOString(),
     uptime_seconds: s,
     uptime,
+    // The app.js hash the page would load now: an open app that runs another
+    // one reloads (static/js/03-shell.js).
+    build: appBuild(),
   });
 });
 
@@ -982,6 +985,14 @@ let cachedIndex = null;
 function assetHash(name) {
   const body = name === 'app.js' ? appBundle() : fs.readFileSync(path.join(__dirname, 'static', name));
   return crypto.createHash('sha1').update(body).digest('hex').slice(0, 10);
+}
+
+let cachedBuild = null;
+
+function appBuild() {
+  if (cachedBuild && process.env.NODE_ENV === 'production') return cachedBuild;
+  cachedBuild = assetHash('app.js');
+  return cachedBuild;
 }
 
 function indexHtml() {

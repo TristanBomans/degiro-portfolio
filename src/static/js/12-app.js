@@ -283,7 +283,8 @@
     bindSheetSwipes();
     renderHoldingChangeMode();
     renderLotRangeButtons();
-    setInterval(checkServerStatus, 5000);
+    startServerChecks();
+    restoreLastView();
     window.addEventListener('hashchange', openFromHash);
 
     initIncludeOtherBrokers();
@@ -330,6 +331,7 @@
     );
     updateEmptyState();
     setLoading('', false);
+    state.initialized = true;
 
     openFromHash();
     await refreshLivePrices(false);

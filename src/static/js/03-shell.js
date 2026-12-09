@@ -56,6 +56,7 @@
     const direction = drill || VIEW_ORDER.indexOf(name) >= VIEW_ORDER.indexOf(current) ? 'forward' : 'back';
     // A drill-down stays inside the tab it came from.
     const navName = drill ? state.drill.from : name;
+    rememberView(navName);
     const activateView = () => {
       document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.view === navName);
@@ -134,26 +135,91 @@
     button.setAttribute('aria-label', label);
   }
 
+  // The open tab, so coming back to the app after the phone dropped it (or
+  // after a deploy reloaded it) lands where you were, not on Portfolio.
+  const LAST_VIEW_KEY = 'degiro-last-view';
+  const LAST_VIEW_TTL_MS = 30 * 60 * 1000;
+
+  function rememberView(name) {
+    try {
+      localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ name, at: Date.now() }));
+    } catch { /* private mode: start on Portfolio */ }
+  }
+
+  function restoreLastView() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_VIEW_KEY) || 'null');
+      if (saved && VIEW_META[saved.name] && Date.now() - saved.at < LAST_VIEW_TTL_MS) setView(saved.name);
+    } catch { /* nothing saved */ }
+  }
+
+  // The script was asked for as app.js?v=<hash>; the server names the hash
+  // it serves now, so a different one means a deploy.
+  const APP_BUILD = (() => {
+    try {
+      return new URL(document.currentScript?.src || '', window.location.href).searchParams.get('v');
+    } catch {
+      return null;
+    }
+  })();
+
+  // Checks the server once a minute while the app is on screen, and at once
+  // when it comes back to the front or the network returns. Never while it
+  // is in the background: a phone cuts the network there, and a failed check
+  // is not the server being down.
+  const SERVER_CHECK_MS = 60 * 1000;
+
+  function startServerChecks() {
+    setInterval(() => {
+      if (!document.hidden) checkServerStatus();
+    }, SERVER_CHECK_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkServerStatus();
+    });
+    window.addEventListener('online', () => checkServerStatus());
+  }
+
   async function checkServerStatus() {
     if (state.uploadInProgress) return true;
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const resp = await fetch('/api/ping', { signal: controller.signal });
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const resp = await fetch('/api/ping', { signal: controller.signal, cache: 'no-store' });
       clearTimeout(timeout);
       const ok = resp.ok;
       setConnectionStatus(ok);
-      if (ok && state.serverWasOffline) {
+      if (!ok) {
+        state.serverWasOffline = true;
+        return false;
+      }
+      const { build } = await resp.json().catch(() => ({}));
+      // Only a new version reloads the page; the tab comes back with it.
+      if (build && APP_BUILD && build !== APP_BUILD) {
         window.location.reload();
         return true;
       }
-      state.serverWasOffline = !ok;
-      return ok;
+      if (state.serverWasOffline) {
+        state.serverWasOffline = false;
+        // Never got its data: start over. Otherwise fetch what may have changed.
+        if (!state.initialized) window.location.reload();
+        else reloadPortfolioData();
+      }
+      return true;
     } catch {
       setConnectionStatus(false);
       state.serverWasOffline = true;
       return false;
     }
+  }
+
+  function reloadPortfolioData() {
+    return Promise.all([
+      loadPortfolioSummary(),
+      loadPortfolioValuationChart(),
+      loadHoldings(),
+      loadPerformance(),
+      loadCapitalGains(),
+    ]);
   }
 
   async function fetchServerConfig() {
