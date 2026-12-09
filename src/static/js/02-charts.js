@@ -2,7 +2,16 @@
   // the text around the chart.
   function chartFont() {
     const family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'sans-serif';
-    return `${window.matchMedia('(max-width: 860px)').matches ? 11 : 11.5}px ${family}`;
+    return `${(window.matchMedia('(max-width: 860px)').matches ? 11 : 11.5) * textScale()}px ${family}`;
+  }
+
+  // Room for the axis labels, grown with the text size so they never clip.
+  function chartPad() {
+    const scale = textScale();
+    const pad = window.matchMedia('(max-width: 860px)').matches
+      ? { top: 8, right: 8, bottom: 22, left: 44 }
+      : { top: 12, right: 12, bottom: 26, left: 52 };
+    return { ...pad, bottom: Math.round(pad.bottom * scale), left: Math.round(pad.left * scale) };
   }
 
   function cssVar(name) {
@@ -347,9 +356,7 @@
       this.canvas.width = Math.round(width * dpr);
       this.canvas.height = Math.round(height * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.pad = window.matchMedia('(max-width: 860px)').matches
-        ? { top: 8, right: 8, bottom: 22, left: 44 }
-        : { top: 12, right: 12, bottom: 26, left: 52 };
+      this.pad = chartPad();
       const { pad } = this;
       return {
         width, height,
@@ -686,9 +693,7 @@
       this.canvas.width = Math.round(width * dpr);
       this.canvas.height = Math.round(height * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.pad = window.matchMedia('(max-width: 860px)').matches
-        ? { top: 8, right: 8, bottom: 22, left: 44 }
-        : { top: 12, right: 12, bottom: 26, left: 52 };
+      this.pad = chartPad();
       const { pad } = this;
       return {
         width, height,

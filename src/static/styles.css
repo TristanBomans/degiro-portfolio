@@ -187,14 +187,17 @@ body {
   touch-action: manipulation;
 }
 
+/* Text size (Settings → Display): one scale on the root, so every size in
+   rem, and the body text, grows or shrinks with it. */
 html {
+  font-size: calc(16px * var(--text-scale, 1));
   background: var(--background);
   color: var(--foreground);
 }
 
 body {
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   line-height: 1.45;
   background-color: var(--background);
   background-image: var(--surface-grain);
@@ -3001,11 +3004,11 @@ html.dark .dialog {
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    font-size: 17px;
+    font-size: calc(17px * var(--text-scale, 1));
   }
 
   body {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale, 1));
   }
 
   /* clip, not hidden: hidden would turn .app into a scroll container and
@@ -5928,3 +5931,64 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
   color: var(--warning-foreground);
   background: var(--warning-surface);
 }
+
+
+/* ─── Text size (Settings → Display) ─────────────────────────────── */
+
+.text-size-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.9rem 0.8rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.text-size-preview strong {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.text-size-preview small {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.settings-group > .text-size-control {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.7rem;
+  padding: 0.6rem 0.8rem 0.35rem;
+}
+
+.text-size-control .settings-row-icon {
+  justify-self: center;
+}
+
+.text-size-control strong {
+  font-weight: 600;
+}
+
+.text-size-control output {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-size-control .mix-range {
+  grid-column: 1 / -1;
+}
+
+.text-size-ends {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: -0.35rem;
+  padding: 0 0.1rem 0.25rem;
+  color: var(--muted-foreground);
+  line-height: 1;
+}
+
+.text-size-ends span:first-child { font-size: 11px; }
+.text-size-ends span:last-child { font-size: 18px; }

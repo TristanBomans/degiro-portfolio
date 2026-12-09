@@ -37,6 +37,56 @@
     applyTheme();
   }
 
+  // Text size: a step of 1pt up or down from the body size of this screen
+  // (15 on a phone, 14 wider), kept per device. The root scale does the rest
+  // (styles.css); index.html sets it before the first paint too.
+  const TEXT_SIZE_KEY = 'degiro-text-size';
+  const TEXT_SIZE_STEPS = { min: -3, max: 5 };
+  const compactScreen = window.matchMedia('(max-width: 860px)');
+
+  function textSizeStep() {
+    try {
+      const step = Math.round(Number(localStorage.getItem(TEXT_SIZE_KEY)) || 0);
+      return Math.min(TEXT_SIZE_STEPS.max, Math.max(TEXT_SIZE_STEPS.min, step));
+    } catch {
+      return 0;
+    }
+  }
+
+  function textScale() {
+    const base = compactScreen.matches ? 15 : 14;
+    return (base + textSizeStep()) / base;
+  }
+
+  function applyTextSize() {
+    const step = textSizeStep();
+    const base = compactScreen.matches ? 15 : 14;
+    document.documentElement.style.setProperty('--text-scale', String((base + step) / base));
+    const input = $('text-size');
+    if (input) {
+      input.value = String(step);
+      input.style.setProperty('--v', `${((step - TEXT_SIZE_STEPS.min) / (TEXT_SIZE_STEPS.max - TEXT_SIZE_STEPS.min)) * 100}%`);
+      $('text-size-value').textContent = `${base + step} pt`;
+    }
+    // Sliding pills and the charts measure text: lay them out again.
+    document.querySelectorAll('.seg').forEach((seg) => syncSegIndicator(seg));
+    applyThemeToChart();
+  }
+
+  function setTextSize(step) {
+    try {
+      if (step) localStorage.setItem(TEXT_SIZE_KEY, String(step));
+      else localStorage.removeItem(TEXT_SIZE_KEY);
+    } catch { /* private mode: for this visit only */ }
+    applyTextSize();
+  }
+
+  function bindTextSize() {
+    applyTextSize();
+    $('text-size').addEventListener('input', (e) => setTextSize(Number(e.target.value)));
+    compactScreen.addEventListener?.('change', applyTextSize);
+  }
+
   function applyThemeToChart() {
     valuationChart.draw();
     lotChart.draw();

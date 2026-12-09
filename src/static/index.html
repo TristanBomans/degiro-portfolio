@@ -7,6 +7,15 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#18181b">
+  <script>
+    // Text size before the first paint, so the page never jumps from the
+    // default size to the chosen one (applied again by 03-shell.js).
+    try {
+      var step = Number(localStorage.getItem('degiro-text-size')) || 0;
+      var base = matchMedia('(max-width: 860px)').matches ? 15 : 14;
+      if (step) document.documentElement.style.setProperty('--text-scale', String((base + step) / base));
+    } catch (e) { /* storage off: default size */ }
+  </script>
   <link rel="preload" href="/static/fonts/dm-sans-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -316,6 +325,23 @@
                   <input class="settings-switch" type="checkbox" id="show-broker-line" role="switch">
                 </label>
               </div>
+            </section>
+            <section class="settings-section" aria-labelledby="text-size-title">
+              <div class="settings-kicker">Text</div>
+              <div class="settings-group">
+                <div class="text-size-preview" aria-hidden="true">
+                  <strong>€98,311 · +1.00% today</strong>
+                  <small>Amounts, labels and headings scale with this size.</small>
+                </div>
+                <div class="text-size-control">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19 10 5l6 14M6.5 14h7"/><path d="M16.5 19l2.75-7L22 19M17.4 16.8h3.7"/></svg>
+                  <strong id="text-size-title">Text size</strong>
+                  <output id="text-size-value" for="text-size">15 pt</output>
+                  <input class="mix-range" id="text-size" type="range" min="-3" max="5" step="1" value="0" aria-labelledby="text-size-title">
+                  <div class="text-size-ends" aria-hidden="true"><span>A</span><span>A</span></div>
+                </div>
+              </div>
+              <p class="settings-hint">On this device only. The middle mark of the scale is the size the app starts at.</p>
             </section>
           </div>
           <div class="settings-page" data-settings-page="notify" data-subtitle="Alerts on this phone" data-title="Notifications" hidden>

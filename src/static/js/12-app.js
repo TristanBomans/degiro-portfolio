@@ -268,6 +268,7 @@
 
   async function initialize() {
     initTheme();
+    bindTextSize();
     syncHideAmountsControls();
     bindEvents();
     // The mailbox status decides whether Scan mail shows, also before Settings opens.
