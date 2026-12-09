@@ -122,6 +122,7 @@
                     <button type="button" data-mode="eur" title="Gains in euro">€</button>
                   </div>
                 </div>
+                <div class="broker-line" id="broker-line" hidden></div>
                 <div class="chart-shell">
                   <div class="chart-legend" id="graph-legend"></div>
                   <div class="chart-canvas-wrap" id="chart-canvas-wrap">
@@ -239,22 +240,29 @@
           <div class="settings-view">
           <div class="settings-page is-active" data-settings-page="root">
             <div id="settings-account-slot"></div>
-            <section class="settings-section" aria-labelledby="settings-import-title">
-              <div class="settings-kicker" id="settings-import-title">Import</div>
+            <section class="settings-section" aria-labelledby="settings-brokers-title">
+              <div class="settings-kicker" id="settings-brokers-title">Brokers</div>
               <div class="settings-group">
-                <button class="settings-row settings-nav" id="upload-tx-btn" type="button">
-                  <span class="settings-tile" style="--tile: var(--primary)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg></span>
-                  <span><strong>Upload transactions</strong><small>DEGIRO Excel or Saxo PDF report</small></span>
-                  <span class="settings-value"></span>
+                <button class="settings-row settings-nav broker-nav" type="button" data-settings-open="degiro">
+                  <span class="settings-tile broker-mark" style="--tile: var(--broker-degiro)" aria-hidden="true">D</span>
+                  <span><strong>DEGIRO</strong><small id="broker-degiro-meta">Excel export</small></span>
+                  <span class="broker-pill" id="broker-degiro-pill"></span>
                   <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                 </button>
-                <button class="settings-row settings-nav" id="settings-scan-btn" type="button" hidden>
-                  <span class="settings-tile" style="--tile: #0ea5e9" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></span>
-                  <span><strong>Scan mail</strong><small id="settings-scan-meta">New DEGIRO confirmations</small></span>
-                  <span class="settings-value"></span>
+                <button class="settings-row settings-nav broker-nav" type="button" data-settings-open="saxo">
+                  <span class="settings-tile broker-mark" style="--tile: var(--broker-saxo)" aria-hidden="true">S</span>
+                  <span><strong>Saxo</strong><small id="broker-saxo-meta">Not connected</small></span>
+                  <span class="broker-pill" id="broker-saxo-pill"></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row settings-nav broker-nav" type="button" data-settings-open="brokers">
+                  <span class="settings-tile broker-mark" style="--tile: var(--broker-other)" aria-hidden="true">+</span>
+                  <span><strong>Other brokers</strong><small id="broker-other-meta">None yet</small></span>
+                  <span class="broker-pill" id="broker-other-pill"></span>
                   <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                 </button>
               </div>
+              <p class="settings-hint">DEGIRO and Saxo keep themselves up to date. Other brokers you keep up to date yourself.</p>
             </section>
             <section class="settings-section" aria-label="App">
               <div class="settings-group">
@@ -270,28 +278,10 @@
                   <span class="settings-value" id="settings-value-notify"></span>
                   <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                 </button>
-                <button class="settings-row settings-nav" type="button" data-settings-open="mailbox">
-                  <span class="settings-tile" style="--tile: #0ea5e9" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg></span>
-                  <span><strong>Mailbox</strong></span>
-                  <span class="settings-value" id="settings-value-mailbox"></span>
-                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-                </button>
-                <button class="settings-row settings-nav" type="button" data-settings-open="saxo">
-                  <span class="settings-tile" style="--tile: #1d4ed8" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg></span>
-                  <span><strong>Saxo</strong></span>
-                  <span class="settings-value" id="settings-value-saxo"></span>
-                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-                </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Portfolio data">
               <div class="settings-group">
-                <button class="settings-row settings-nav" type="button" data-settings-open="brokers">
-                  <span class="settings-tile" style="--tile: #10b981" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
-                  <span><strong>Other brokers</strong></span>
-                  <span class="settings-value" id="settings-value-brokers"></span>
-                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-                </button>
                 <button class="settings-row settings-nav" type="button" data-settings-open="data">
                   <span class="settings-tile" style="--tile: #71717a" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v6.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V5.5"/><path d="M4.5 12v6.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V12"/></svg></span>
                   <span><strong>Data and prices</strong></span>
@@ -318,6 +308,11 @@
                   <span><strong>Hide amounts</strong><small>Show percentages only, also from the eye at the top</small></span>
                   <input class="settings-switch" type="checkbox" id="hide-amounts" role="switch">
                 </label>
+                <label class="settings-row">
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg>
+                  <span><strong>Brokers on Portfolio</strong><small>A line under your total: how each broker is linked</small></span>
+                  <input class="settings-switch" type="checkbox" id="show-broker-line" role="switch">
+                </label>
               </div>
             </section>
           </div>
@@ -338,8 +333,18 @@
               <p class="settings-hint" id="notify-hint">Percentages only, never amounts on your lock screen.</p>
             </section>
           </div>
-          <div class="settings-page" data-settings-page="mailbox" data-subtitle="DEGIRO confirmations by mail" data-title="Mailbox" hidden>
-            <section class="settings-section" id="gmail-block">
+          <div class="settings-page" data-settings-page="degiro" data-subtitle="Export and mailbox" data-title="DEGIRO" hidden>
+            <section class="settings-section">
+              <div class="settings-group">
+                <button class="settings-row" id="upload-tx-btn" type="button" data-upload-tx>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+                  <span><strong>Upload transactions</strong><small>The Excel export replaces your DEGIRO history</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+              </div>
+            </section>
+            <section class="settings-section" id="gmail-block" aria-labelledby="settings-mailbox-title">
+              <div class="settings-kicker" id="settings-mailbox-title">Mailbox</div>
               <div class="settings-group">
                 <div class="settings-row settings-row-static" id="gmail-account" hidden>
                   <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
@@ -390,7 +395,7 @@
               <p class="settings-hint" id="gmail-status-copy">Gmail address plus an app password. The inbox is read over IMAP.</p>
             </section>
             <section class="settings-section" id="mail-imports-block" aria-labelledby="settings-imports-title" hidden>
-              <div class="settings-kicker" id="settings-imports-title">Recent mail imports</div>
+              <div class="settings-kicker" id="settings-imports-title">Recent imports</div>
               <div class="settings-group" id="mail-imports"></div>
               <p class="settings-hint">Undo removes the fills an import added. Scan again to add them back.</p>
             </section>
@@ -415,6 +420,11 @@
                 <button class="settings-row" id="saxo-connect-btn" type="button">
                   <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
                   <span><strong>Connect Saxo</strong><small id="saxo-connect-meta">Sign in at Saxo once</small></span>
+                  <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+                <button class="settings-row" type="button" data-upload-tx>
+                  <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+                  <span><strong>Upload a PDF report</strong><small>Reports → Transactions, for history before the link</small></span>
                   <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                 </button>
               </div>

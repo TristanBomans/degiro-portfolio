@@ -260,6 +260,7 @@
       state.holdings = data.holdings || [];
       renderGraphHeader();
       renderPositions();
+      renderBrokers();
     } catch (err) {
       console.error('Failed to load holdings', err);
       await checkServerStatus();

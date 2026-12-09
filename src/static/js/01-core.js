@@ -11,6 +11,11 @@
   const state = {
     holdings: [],
     saxo: null,
+    // What the Brokers group and the Portfolio line show: mailbox status and
+    // how many holdings are entered by hand.
+    mailbox: null,
+    manualCount: null,
+    showBrokerLine: localStorage.getItem('showBrokerLine') === '1',
     // Open Settings topic (null on the topic list) and where that list was scrolled.
     settingsPage: null,
     settingsRootScroll: 0,

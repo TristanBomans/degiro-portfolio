@@ -100,8 +100,80 @@
     const theme = { system: 'Auto', light: 'Light', dark: 'Dark' }[themeMode()];
     $('settings-value-display').textContent = state.hideAmounts ? `${theme} · Hidden` : theme;
     $('settings-value-notify').textContent = pushState.active ? 'On' : 'Off';
-    $('settings-value-mailbox').textContent = $('gmail-account').hidden ? 'Off' : 'Connected';
-    $('settings-value-saxo').textContent = state.saxo?.connected ? 'Connected' : 'Off';
+    renderBrokers();
+  }
+
+  // ─── Brokers: how each one is linked ─────────────────────────────
+
+  // "08:00" today, "Yesterday", "2 Dec" before that.
+  function freshness(iso) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return 'yesterday';
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  }
+
+  // One entry per broker: dot (live, synced, manual, warn), the word on the
+  // Portfolio line, the pill and the line under its name in Settings.
+  function brokerStatuses() {
+    const mail = state.mailbox;
+    const saxo = state.saxo;
+    const brokers = new Set((state.holdings || []).filter((h) => !h.is_manual).map((h) => h.broker || 'DEGIRO'));
+    const held = (name) => [...brokers].some((b) => b.includes(name));
+
+    const degiro = mail?.connected
+      ? { dot: 'synced', word: freshness(mail.lastScan) || 'mail', pill: 'Mail', meta: `Mailbox${mail.lastScan ? ` · scanned ${freshness(mail.lastScan)}` : ''}` }
+      : { dot: 'manual', word: 'export', pill: 'Export', meta: 'Excel export · no mailbox' };
+
+    let sx;
+    if (saxo?.connected && saxo.last_sync?.error) {
+      sx = { dot: 'warn', word: 'check', pill: 'Check', meta: 'The last sync stopped: tap for why' };
+    } else if (saxo?.connected) {
+      const at = saxo.last_sync?.ok_at;
+      sx = { dot: 'live', word: 'live', pill: 'Live', meta: at ? `Synced ${freshness(at)}` : 'Connected' };
+    } else if (saxo?.lost) {
+      sx = { dot: 'warn', word: 'reconnect', pill: 'Reconnect', meta: `Session ended ${freshness(saxo.lost.at)}` };
+    } else {
+      sx = { dot: 'off', word: 'off', pill: 'Off', meta: saxo && !saxo.configured ? 'Not set up on this server' : 'Not connected' };
+    }
+
+    const n = state.manualCount || 0;
+    const other = { dot: 'manual', word: 'manual', pill: 'Manual', meta: n ? `${n} ${n === 1 ? 'holding' : 'holdings'} by hand` : 'None yet' };
+
+    return [
+      { key: 'degiro', name: 'DEGIRO', page: 'degiro', show: held('DEGIRO') || Boolean(mail?.connected), ...degiro },
+      { key: 'saxo', name: 'Saxo', page: 'saxo', show: held('Saxo') || Boolean(saxo?.connected || saxo?.lost), ...sx },
+      { key: 'other', name: 'Other', page: 'brokers', show: n > 0, ...other },
+    ];
+  }
+
+  function renderBrokers() {
+    const all = brokerStatuses();
+    for (const b of all) {
+      const pill = $(`broker-${b.key}-pill`);
+      if (!pill) continue;
+      pill.className = `broker-pill is-${b.dot}`;
+      pill.innerHTML = `<i class="broker-dot is-${b.dot}"></i>${escapeHtml(b.pill)}`;
+      $(`broker-${b.key}-meta`).textContent = b.meta;
+    }
+    const line = $('broker-line');
+    if (!line) return;
+    const shown = all.filter((b) => b.show);
+    line.hidden = !state.showBrokerLine || !shown.length;
+    line.innerHTML = shown.map((b) => `
+      <button type="button" class="broker-chip" data-broker-open="${b.page}" title="${escapeHtml(`${b.name}: ${b.meta}`)}">
+        <i class="broker-dot is-${b.dot}"></i><b>${escapeHtml(b.name)}</b>${escapeHtml(b.word)}
+      </button>`).join('');
+  }
+
+  function setShowBrokerLine(on) {
+    state.showBrokerLine = on;
+    try { localStorage.setItem('showBrokerLine', on ? '1' : '0'); } catch { /* private mode */ }
+    renderBrokers();
   }
 
   async function loadMailImports() {
@@ -155,19 +227,18 @@
   }
 
   function renderGmailStatus(status) {
+    state.mailbox = status;
     const copy = $('gmail-status-copy');
     const setup = $('gmail-setup');
     const account = $('gmail-account');
     const scanBtn = $('gmail-scan-btn');
     const sidebarScan = $('sidebar-scan-btn');
-    const settingsScan = $('settings-scan-btn');
     const disconnectBtn = $('gmail-disconnect-btn');
 
     setup.hidden = Boolean(status.connected);
     account.hidden = !status.connected;
     scanBtn.hidden = !status.connected;
     if (sidebarScan) sidebarScan.hidden = !status.connected;
-    settingsScan.hidden = !status.connected;
     disconnectBtn.hidden = !status.connected;
     $('mail-imports-block').hidden = !status.connected;
 
@@ -178,7 +249,6 @@
       $('gmail-scan-meta').textContent = status.lastScan
         ? `Last scan ${new Date(status.lastScan).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
         : 'Not scanned yet';
-      $('settings-scan-meta').textContent = $('gmail-scan-meta').textContent;
       copy.textContent = 'Scans add new DEGIRO confirmation fills without replacing history.';
     } else {
       copy.textContent = 'Gmail address plus an app password. The inbox is read over IMAP.';

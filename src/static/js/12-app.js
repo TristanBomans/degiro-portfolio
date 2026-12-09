@@ -49,7 +49,6 @@
     $('saxo-disconnect-btn').addEventListener('click', () => disconnectSaxo());
     $('gmail-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('sidebar-scan-btn').addEventListener('click', () => scanGmailConfirmations());
-    $('settings-scan-btn').addEventListener('click', () => scanGmailConfirmations());
     $('gmail-disconnect-btn').addEventListener('click', async () => {
       try {
         const resp = await fetch('/api/gmail/disconnect', { method: 'POST' });
@@ -62,6 +61,12 @@
     });
     $('live-refresh-btn').addEventListener('click', () => refreshLivePrices(true));
     $('hide-amounts').addEventListener('change', (e) => setHideAmounts(e.target.checked));
+    $('show-broker-line').checked = state.showBrokerLine;
+    $('show-broker-line').addEventListener('change', (e) => setShowBrokerLine(e.target.checked));
+    $('broker-line').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-broker-open]');
+      if (chip) openSettings(chip.dataset.brokerOpen);
+    });
     $('hide-amounts-btn').addEventListener('click', () => setHideAmounts(!state.hideAmounts));
     $('include-other-brokers').addEventListener('change', async (e) => {
       state.includeOtherBrokers = e.target.checked;
@@ -176,7 +181,7 @@
     }));
     $('file-input').addEventListener('change', () => uploadFile($('file-input'), '/api/upload-transactions', 'Uploading transactions…'));
     const clickUploadTx = () => $('file-input').click();
-    $('upload-tx-btn').addEventListener('click', clickUploadTx);
+    document.querySelectorAll('[data-upload-tx]').forEach((btn) => btn.addEventListener('click', clickUploadTx));
     $('empty-upload-tx').addEventListener('click', clickUploadTx);
     $('update-market-btn').addEventListener('click', updateMarketData);
     $('purge-btn').addEventListener('click', () => {
@@ -240,14 +245,14 @@
   }
 
   // A tapped notification opens the app on its page: #plan, or #scan for
-  // new fills (Settings, where the mailbox scan lives). The Saxo sign-in
+  // new fills (Settings → DEGIRO, where the mailbox scan lives). The Saxo sign-in
   // comes back on #saxo, or #saxo-error=… when it did not work.
   function openFromHash() {
     const target = window.location.hash.slice(1);
     if (!target) return;
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
     if (target === 'plan') setView('plan');
-    if (target === 'scan') openSettings();
+    if (target === 'scan') openSettings('degiro');
     if (target === 'saxo') {
       openSettings('saxo');
       loadSaxoStatus().then(() => {

@@ -36,7 +36,8 @@
       const resp = await fetch('/api/manual-holdings');
       const data = await resp.json();
       const holdings = data.holdings || [];
-      $('settings-value-brokers').textContent = holdings.length ? String(holdings.length) : 'None';
+      state.manualCount = holdings.length;
+      renderBrokers();
       if (!holdings.length) {
         container.innerHTML = '<div class="muted-empty">No other-broker holdings yet.</div>';
         return;

@@ -92,6 +92,9 @@
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
+  --broker-degiro: oklch(62% 0.13 230);
+  --broker-saxo: oklch(0.488 0.217 264);
+  --broker-other: oklch(72% 0 0);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --sidebar: var(--color-zinc-50);
@@ -5671,6 +5674,125 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
 
 .year-hero-kicker {
   font-size: 0.72rem;
+
+/* ─── Brokers: how each one is linked ─────────────────────────────── */
+
+.settings-row > span.broker-pill {
+  flex-direction: row;
+  gap: 0.35rem;
+}
+
+.settings-row > span.broker-mark {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.broker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  background: var(--accent);
+}
+
+.broker-pill:empty {
+  display: none;
+}
+
+.broker-pill.is-live,
+.broker-pill.is-synced {
+  color: var(--success-foreground);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.broker-pill.is-warn {
+  color: var(--warning-foreground);
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.broker-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: var(--success);
+}
+
+.broker-dot.is-manual,
+.broker-dot.is-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.broker-dot.is-warn {
+  background: var(--warning);
+}
+
+/* Live: a slow, soft ring, the only thing on the page that moves on its own. */
+.broker-dot.is-live {
+  animation: broker-live 2.4s ease-out infinite;
+}
+
+@keyframes broker-live {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 50%, transparent); }
+  70% { box-shadow: 0 0 0 0.35rem transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .broker-dot.is-live { animation: none; }
+}
+
+.broker-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: 0.5rem 0 0.9rem;
+}
+
+@media (max-width: 860px) {
+  .broker-line {
+    padding: 0 0.75rem;
+  }
+}
+
+.broker-line[hidden] {
+  display: none;
+}
+
+.broker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.broker-chip b {
+  margin-right: -0.1rem;
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.broker-chip:hover b {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
   color: var(--muted-foreground);
 }
 
