@@ -243,6 +243,13 @@ test('fund names read the same from every broker', () => {
     'State St SPDR MSCI AllCntryWrld IM (Acc) UCITS ETF': 'MSCI All Country World IMI',
     'iShares Automation & Robotics UCITS ETF USD A': 'Automation & Robotics',
     'ISHARES STOXX 50': 'STOXX 50',
+    'iShares Core MSCI Europe EUR (Acc) UCITS ETF': 'Core MSCI Europe',
+    'iShares Core EURO STOXX 50 UCITS ETF': 'Core Euro STOXX 50',
+    'ISHARES CORE EURO STOXX 50 UCITS ETF EUR (ACC)': 'Core Euro STOXX 50',
+    'iShares MSCI World Small Cap UCITS ETF': 'MSCI World Small Cap',
+    'Ackermans & Van Haaren NV': 'Ackermans & Van Haaren',
+    'Sofina SA': 'Sofina',
+    'ASML HOLDING N.V.': 'ASML HOLDING',
   };
   for (const [name, title] of Object.entries(titles)) assert.equal(app.positionTitle(name), title, name);
 });

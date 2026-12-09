@@ -14,12 +14,18 @@
       title = fund[1];
       const words = title.split(/\s+/);
       // All capitals (DEGIRO): every word gets its case back. Mixed case
-      // (Saxo, Yahoo): only the known squeezed words are written out.
+      // (Saxo, Yahoo): the known squeezed words are written out, and a word
+      // in capitals that is no acronym ("EURO") reads as DEGIRO's does.
       title = (title === title.toUpperCase()
         ? words.map(titleWord)
-        : words.map((word) => NAME_WORDS[word.toUpperCase()] ?? word)
-      ).filter(Boolean).join(' ');
+        : words.map((word) => {
+          const upper = word.toUpperCase();
+          if (upper in NAME_WORDS) return NAME_WORDS[upper];
+          return word === upper && /^[A-Z]{4,}$/.test(word) && !NAME_ACRONYMS.has(upper) ? titleWord(word) : word;
+        })
+      ).filter(Boolean).join(' ').replace(NAME_CURRENCY, '');
     }
+    title = title.replace(LEGAL_FORM, '');
     return title || text;
   }
 

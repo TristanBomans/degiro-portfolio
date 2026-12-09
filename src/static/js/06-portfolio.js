@@ -446,5 +446,10 @@
   const NAME_WORDS = { TECHNOLG: 'Technology', TECH: 'Tech', INFO: 'Information', SCTR: '', HLTHCR: 'Health Care', FINLS: 'Financials', ALLCNTRYWRLD: 'All Country World', IM: 'IMI' };
   // Fund houses as names start with them, with their parent company or not.
   const ISSUER_PREFIX = /^(?:(?:state\s+st(?:reet)?|ssga)\s+)?(?:ishares|amundi|lyxor|vanguard|db x-trackers|xtrackers|spdr|invesco|wisdomtree|vaneck)\b[\s-]*/i;
+  // A share's legal form ("Sofina SA") and a fund's currency, which Saxo puts
+  // before "UCITS" ("Core MSCI Europe EUR (Acc) UCITS ETF"), at the end of
+  // a name: neither tells two positions apart.
+  const LEGAL_FORM = /[\s,]+(?:N\.?V\.?|S\.?A\.?|S\.?E\.?|AG|PLC|INC\.?|LTD\.?|ASA|AB|OYJ|SPA|S\.?P\.?A\.?)$/i;
+  const NAME_CURRENCY = /\s+(?:EUR|USD|GBP|CHF|JPY)$/i;
   // The share class shows in the sheet, not in the name.
   const SHARE_CLASS = /\s*\((?:acc|dist|inc|a|d)\)/gi;
