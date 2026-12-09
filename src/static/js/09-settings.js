@@ -160,6 +160,7 @@
       pill.innerHTML = `<i class="broker-dot is-${b.dot}"></i>${escapeHtml(b.pill)}`;
       $(`broker-${b.key}-meta`).textContent = b.meta;
     }
+    renderSyncButton();
     const line = $('broker-line');
     if (!line) return;
     const shown = all.filter((b) => b.show);

@@ -130,9 +130,10 @@
   function setConnectionStatus(online) {
     const button = $('live-refresh-btn');
     button.classList.toggle('is-offline', !online);
-    const label = online ? 'Refresh live prices' : 'Out of sync — reconnecting automatically';
+    const label = online ? 'Sync status' : 'Out of sync — reconnecting automatically';
     button.title = label;
     button.setAttribute('aria-label', label);
+    if (syncSheetOpen()) renderSyncSheet();
   }
 
   // The open tab, so coming back to the app after the phone dropped it (or
@@ -175,7 +176,7 @@
 
   function refreshStalePrices() {
     if (!state.initialized || document.hidden) return;
-    if (Date.now() - (state.livePricesAt || 0) >= LIVE_PRICES_MAX_AGE_MS) refreshLivePrices(false);
+    if (Date.now() - (state.livePricesAt || 0) >= LIVE_PRICES_MAX_AGE_MS) refreshLivePrices();
   }
 
   function startServerChecks() {

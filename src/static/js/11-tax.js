@@ -548,7 +548,7 @@
     }
   }
 
-  const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay'];
+  const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
 
   function bindTaxEvents() {
     const storedSims = readStored(TAX_SIMS_KEY, []);

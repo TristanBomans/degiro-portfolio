@@ -95,6 +95,7 @@
   --broker-degiro: oklch(62% 0.13 230);
   --broker-saxo: oklch(0.488 0.217 264);
   --broker-other: oklch(72% 0 0);
+  --broker-yahoo: oklch(52% 0.2 295);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --sidebar: var(--color-zinc-50);
@@ -5813,4 +5814,64 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
 .broker-chip:hover b {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+
+/* ─── Sync sheet: prices and brokers (15-sync.js) ─────────────────── */
+
+/* Something needs a look (prices missing, a broker stopped): a still dot,
+   quieter than the pulsing one when the server is gone. */
+.connection-status.needs-look:not(.is-offline)::after {
+  position: absolute;
+  top: 0.28rem;
+  right: 0.28rem;
+  width: 0.34rem;
+  height: 0.34rem;
+  border: 1.5px solid var(--toolbar-background);
+  border-radius: 999px;
+  background: var(--warning);
+  content: "";
+}
+
+/* Keeps a row without a chevron's pill in line with the rows that have one. */
+.settings-row > span.sync-chevron-space {
+  width: 0.85rem;
+}
+
+.settings-row.sync-error,
+.settings-row.sync-refresh {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-row.sync-error {
+  min-height: 0;
+  padding-left: 3.3rem;
+}
+
+.sync-error small {
+  color: var(--warning-foreground);
+}
+
+.settings-row.sync-refresh {
+  text-align: center;
+}
+
+.settings-row.sync-refresh strong {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.settings-row.sync-refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sync-offline {
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--warning-foreground);
+  background: var(--warning-surface);
 }

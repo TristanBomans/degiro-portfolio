@@ -51,6 +51,8 @@
     exchangeRates: { EUR: 1, USD: null, SEK: null, GBP: null },
     uploadInProgress: false,
     livePricesAt: 0,
+    // The last round of Yahoo prices, for the sync sheet (15-sync.js).
+    priceSync: { status: 'idle', at: 0, count: 0, total: 0, errors: [], latestTrade: null, message: null, backfill: false },
     hasData: false,
     serverWasOffline: false,
     initialized: false,

@@ -59,7 +59,7 @@
         showToast(`Disconnect failed: ${err.message}`, false);
       }
     });
-    $('live-refresh-btn').addEventListener('click', () => refreshLivePrices(true));
+    bindSyncEvents();
     $('hide-amounts').addEventListener('change', (e) => setHideAmounts(e.target.checked));
     $('show-broker-line').checked = state.showBrokerLine;
     $('show-broker-line').addEventListener('change', (e) => setShowBrokerLine(e.target.checked));
@@ -318,5 +318,5 @@
     state.initialized = true;
 
     openFromHash();
-    await refreshLivePrices(false);
+    await refreshLivePrices();
   }

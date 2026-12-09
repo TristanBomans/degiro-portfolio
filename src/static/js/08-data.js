@@ -80,32 +80,43 @@
     }
   }
 
-  async function refreshLivePrices(show = false) {
+  async function refreshLivePrices() {
     const btn = $('live-refresh-btn');
+    if (state.priceSync.status === 'running') return;
     btn.classList.add('loading');
+    state.priceSync = { ...state.priceSync, status: 'running' };
+    renderSyncButton();
     try {
-      if (show) showToast('Fetching live prices…', true);
       const resp = await fetch('/api/refresh-live-prices', { method: 'POST' });
       const result = await resp.json();
-      if (result.success) {
-        state.livePricesAt = Date.now();
-        await Promise.all([
-          loadPortfolioSummary(),
-          loadPortfolioValuationChart(),
-          loadHoldings(),
-          loadPerformance(),
-          loadOtherBrokersPanel(),
-          loadCapitalGains(),
-        ]);
-        if (show) showToast(`Live prices updated (${result.count || 0} symbols)`, true);
-      } else if (show) {
-        showToast('Failed to refresh live prices', false);
-      }
+      if (!result.success) throw new Error(result.message || `The server answered ${resp.status}`);
+      const quotes = result.quotes || [];
+      const errors = result.errors || [];
+      state.livePricesAt = Date.now();
+      state.priceSync = {
+        status: 'ok',
+        at: Date.now(),
+        count: quotes.length,
+        total: quotes.length + errors.length,
+        errors,
+        latestTrade: quotes.map((q) => q.timestamp).filter(Boolean).sort().pop() || null,
+        message: null,
+        backfill: Boolean(result.backfill?.started || result.backfill?.running),
+      };
+      await Promise.all([
+        loadPortfolioSummary(),
+        loadPortfolioValuationChart(),
+        loadHoldings(),
+        loadPerformance(),
+        loadOtherBrokersPanel(),
+        loadCapitalGains(),
+      ]);
     } catch (err) {
+      state.priceSync = { ...state.priceSync, status: 'failed', at: Date.now(), message: err.message };
       await checkServerStatus();
-      if (show) showToast(`Error refreshing live prices: ${err.message}`, false);
     } finally {
       btn.classList.remove('loading');
+      renderSyncButton();
     }
   }
 
