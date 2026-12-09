@@ -37,8 +37,8 @@
     applyTheme();
   }
 
-  // Text size: a step of 1pt up or down from the body size of this screen
-  // (15 on a phone, 14 wider), kept per device. The root scale does the rest
+  // Text size: a step of 1px up or down from the body size of this screen
+  // (13 on a phone, 14 wider), shown as a percentage, kept per device. The root scale does the rest
   // (styles.css); index.html sets it before the first paint too.
   const TEXT_SIZE_KEY = 'degiro-text-size';
   const TEXT_SIZE_STEPS = { min: -3, max: 5 };
@@ -54,19 +54,19 @@
   }
 
   function textScale() {
-    const base = compactScreen.matches ? 15 : 14;
+    const base = compactScreen.matches ? 13 : 14;
     return (base + textSizeStep()) / base;
   }
 
   function applyTextSize() {
     const step = textSizeStep();
-    const base = compactScreen.matches ? 15 : 14;
+    const base = compactScreen.matches ? 13 : 14;
     document.documentElement.style.setProperty('--text-scale', String((base + step) / base));
     const input = $('text-size');
     if (input) {
       input.value = String(step);
       input.style.setProperty('--v', `${((step - TEXT_SIZE_STEPS.min) / (TEXT_SIZE_STEPS.max - TEXT_SIZE_STEPS.min)) * 100}%`);
-      $('text-size-value').textContent = `${base + step} pt`;
+      $('text-size-value').textContent = `${Math.round(((base + step) / base) * 100)}%`;
     }
     // Sliding pills and the charts measure text: lay them out again.
     document.querySelectorAll('.seg').forEach((seg) => syncSegIndicator(seg));

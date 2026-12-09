@@ -2999,16 +2999,17 @@ html.dark .dialog {
 }
 
 @media (max-width: 860px) {
-  /* Text at 15, as the T3 Code app is set: labels and headings in rem grow
-     with it by the same step. */
+  /* Sized against the T3 Code app on the same phone: Android's own text
+     size enlarges web pages on top, so its "15 pt" lands near 13px here.
+     Labels and headings in rem follow the root. */
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    font-size: calc(17px * var(--text-scale, 1));
+    font-size: calc(15px * var(--text-scale, 1));
   }
 
   body {
-    font-size: calc(15px * var(--text-scale, 1));
+    font-size: calc(13px * var(--text-scale, 1));
   }
 
   /* clip, not hidden: hidden would turn .app into a scroll container and
