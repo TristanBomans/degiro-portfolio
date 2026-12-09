@@ -87,12 +87,6 @@
     return `${Math.round(value)}%`;
   }
 
-  const MIX_COLORS = ['#8b7cf6', '#4aa3f0', '#e8a33d', '#e06c9f', '#56c7d6', '#10b981', '#f97316', '#94a3b8'];
-
-  function mixColors(keys) {
-    return new Map(keys.map((key, i) => [key, MIX_COLORS[i % MIX_COLORS.length]]));
-  }
-
   // The position a DEGIRO buy went into (a fund at two brokers is one row).
   function planPositionFor(buy, all) {
     const ticker = tickerIndex().get(buy.key) || buy.ticker;
@@ -158,89 +152,30 @@
   }
 
   // ─── The page ──────────────────────────────────────────────────────
+  // One dial and what it moves: the amount for this month, the orders it
+  // buys, where that leaves the mix, and the marks your buys work toward.
 
-  function renderPlan() {
-    const el = $('plan-page');
-    if (!el) return;
-    const plan = state.plan;
-    if (!plan?.today) {
-      el.innerHTML = '';
-      return;
-    }
-    const all = planPositions();
-    const colors = mixColors(all.map((p) => p.key));
-    if (!hasSavedMix()) {
-      el.innerHTML = `
-        ${planTopHtml(plan)}
-        ${planHabitHtml(plan, { big: true })}
-        ${planTodayHtml(all, colors)}
-        ${planStartHtml(plan, all)}`;
-      return;
-    }
-    const parts = mixParts(all, planHold(), planMixMode());
-    const done = plan.this_month?.state === 'done';
-    el.innerHTML = `
-      ${planTopHtml(plan)}
-      ${done ? planDoneHtml(plan, all, parts) : planBuyHtml(plan, all, parts)}
-      ${planMixHtml(plan, all, parts, colors)}
-      ${planHabitHtml(plan, { big: false })}`;
-    const seg = $('plan-mix-view');
-    if (seg) requestAnimationFrame(() => syncSegIndicator(seg));
+  const PLAN_CHEVRON = '<svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
+
+  function planIcon(paths) {
+    return `<svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   }
 
-  function planTopHtml(plan) {
-    const month = plan.this_month;
-    let pill;
-    let when = '';
-    if (month?.state === 'done') {
-      pill = `<span class="bp-pill is-done"><svg width="11" height="9" viewBox="0 0 11 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 4.5 4 7.5 10 1"/></svg>Done · ${month.first_date ? shortDate(month.first_date).replace(/^\w+ /, '') : ''}</span>`;
-      if (plan.next_buy_day) when = `Next: ${shortDate(plan.next_buy_day)}`;
-    } else {
-      pill = `<span class="bp-pill"><i></i>${planMonthName(plan.today.slice(0, 7))} to do</span>`;
-      if (plan.buy_day) {
-        if (plan.buy_day === plan.today) when = 'Today is your usual day';
-        else if (plan.buy_day > plan.today) when = `Usual day: ${shortDate(plan.buy_day)}`;
-        else when = `Usual day was ${shortDate(plan.buy_day)}`;
-      }
-    }
-    return `<div class="bp-top">${pill}<span>${when}</span></div>`;
+  const PLAN_ICONS = {
+    out: planIcon('<path d="M14 5h5v5M19 5l-8 8"/><path d="M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/>'),
+    mix: planIcon('<path d="M4 7h10M4 17h6"/><circle cx="17" cy="7" r="2.5"/><circle cx="13" cy="17" r="2.5"/><path d="M19.5 7H20M15.5 17H20"/>'),
+    list: planIcon('<path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/>'),
+    mark: planIcon('<path d="M6 21V4.5M6 4.5h11l-2.2 3.75L17 12H6"/>'),
+    reached: planIcon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  };
+
+  function sharesText(n) {
+    return `${formatShares(n)} share${n === 1 ? '' : 's'}`;
   }
 
-  // Before a mix: today's mix as one bar.
-  function planTodayHtml(all, colors) {
-    const total = all.reduce((s, p) => s + p.value, 0);
-    if (!all.length || !(total > 0)) return '';
-    return `
-      <div class="bp-card">
-        <div class="bp-eyebrow">Your mix today</div>
-        ${mixBarHtml(all.map((p) => ({ key: p.key, w: p.value / total })), colors)}
-        <div class="bp-legend is-two">
-          ${all.map((p) => `<div><i style="background:${colors.get(p.key)}"></i><span>${escapeHtml(positionTitle(p.name))}</span><b>${pct((p.value / total) * 100)}</b></div>`).join('')}
-        </div>
-      </div>`;
-  }
-
-  function planStartHtml(plan, all) {
-    if (!all.length) return '<div class="bp-card"><div class="muted-empty">Once you hold a position, you can set the mix you work toward here.</div></div>';
-    const amount = plan.expected?.amount;
-    const hasRecent = recentBuyWeights(all).size > 0;
-    const preset = state.planPreset || (hasRecent ? 'recent' : 'equal');
-    const chips = [
-      hasRecent ? ['recent', 'Like my last 6 buys'] : null,
-      ['equal', 'Equal split'],
-      ['own', 'My own'],
-    ].filter(Boolean);
-    return `
-      <div class="bp-card bp-start">
-        <div class="bp-eyebrow">Next step</div>
-        <div class="bp-title">Give your ${amount ? wholeEur(roundAmount(amount)) : 'monthly buy'} a direction.</div>
-        <div class="bp-muted">Pick a target mix once. Each month you get one line: what to buy.</div>
-        <div class="bp-chips" role="group" aria-label="Start from">
-          ${chips.map(([key, label]) => `<button type="button" class="bp-chip${key === preset ? ' is-on' : ''}" data-plan-preset="${key}" aria-pressed="${key === preset}">${label}</button>`).join('')}
-        </div>
-        <button class="btn btn-primary bp-wide" type="button" data-mix-open>Set target mix</button>
-        <div class="bp-foot">About a minute. Nothing gets sold.</div>
-      </div>`;
+  // "2 Dec"
+  function dayMonth(date) {
+    return shortDate(date).replace(/^\w+ /, '');
   }
 
   // A one-off amount: for this month's buy, or for an extra one after it.
@@ -266,49 +201,228 @@
     }
   }
 
-  // The amount field. `label` says what the money is for; the note says the
-  // monthly amount stays, with a way to make this the monthly amount.
-  function planOnceEditorHtml(plan, label) {
-    const once = planOnce(plan);
-    const usual = plan.expected?.amount;
-    let note = usual ? `Just this once. Your monthly ${wholeEur(roundAmount(usual))} stays.` : 'Just this once.';
-    if (once && Math.round(once) !== Math.round(plan.monthly_amount || 0)) {
-      note += ` <button class="bp-link" type="button" data-plan-monthly="${Math.round(once)}">Make ${wholeEur(once)} my monthly amount</button>`;
-    } else if (!once && plan.monthly_amount) {
-      note += ` <button class="bp-link" type="button" data-plan-monthly="">Follow my buys again</button>`;
+  // The dial: this month's amount before the buy (starting on your usual
+  // amount), an extra amount after it (starting on nothing).
+  function planDial(plan) {
+    const done = plan.this_month?.state === 'done';
+    const usual = plan.expected?.amount || 0;
+    const base = done ? 0 : roundAmount(usual);
+    const value = state.planDraft ?? planOnce(plan) ?? base;
+    const changed = Math.round(value) !== Math.round(base);
+    return {
+      done,
+      usual,
+      base,
+      value,
+      changed,
+      max: Math.max(2000, Math.ceil((usual * 4) / 500) * 500, Math.ceil(value / 500) * 500),
+      // Untouched, the buy works with your exact usual amount.
+      amount: done || changed ? value : usual,
+    };
+  }
+
+  // Each fund's share now, at the target, and (with `added` euros per fund)
+  // after a buy. Over the funds you buy, or over everything you own.
+  function mixRows(all, parts, view, { months = null, amount = 0, added = null } = {}) {
+    const targets = state.plan.targets;
+    const hold = planHold();
+    const setSum = parts.buy.reduce((s, p) => s + (Number(targets[p.key]) || 0), 0) || 100;
+    const extra = (p) => added?.get(p.key) || 0;
+    const addedSum = added ? [...added.values()].reduce((s, v) => s + v, 0) : 0;
+    const share = (value, total) => (total > 0 ? (value / total) * 100 : 0);
+    if (view === 'buying') {
+      return parts.buy.map((p) => ({
+        p,
+        now: share(p.value, parts.buyValue),
+        after: added ? share(p.value + extra(p), parts.buyValue + addedSum) : null,
+        goal: ((Number(targets[p.key]) || 0) / setSum) * 100,
+      }));
     }
+    // Funds on hold keep their value while the total grows by the buys.
+    const total = all.reduce((s, p) => s + p.value, 0);
+    const future = total + (months && amount ? months * amount : 0);
+    const heldGoal = parts.whole ? Math.max(0, 100 - setSum) : share(parts.heldValue, future);
+    return all.map((p) => {
+      const held = hold.has(p.key);
+      let goal;
+      if (held) goal = parts.heldValue ? (p.value / parts.heldValue) * heldGoal : 0;
+      else goal = parts.whole ? Number(targets[p.key]) || 0 : ((Number(targets[p.key]) || 0) / setSum) * (100 - heldGoal);
+      return { p, held, goal, now: share(p.value, total), after: added ? share(p.value + extra(p), total + addedSum) : null };
+    });
+  }
+
+  // How much of the mix sits where the target wants it: 100 is on target.
+  function mixScore(rows, field) {
+    return Math.max(0, 100 - rows.reduce((s, r) => s + Math.abs(r[field] - r.goal), 0) / 2);
+  }
+
+  // Everything the dial moves, worked out once per draw. `parts` is null
+  // until a mix is set.
+  function planModel(plan, all, parts) {
+    const dial = planDial(plan);
+    const targets = state.plan.targets;
+    let sug = null;
+    if (parts && dial.amount > 0) {
+      const r = planMath.suggestBuys(parts.buy, targets, dial.amount, { outside: parts.outside });
+      if (r.buys.length) sug = r;
+    }
+    const added = sug ? new Map(sug.buys.map((b) => [b.key, b.eur])) : null;
+    // The marks look ahead at what you put in each month.
+    const monthly = dial.done ? dial.usual : dial.amount || dial.usual;
+    const months = parts ? planMonthsToGo(parts, targets, monthly) : null;
+    let score = null;
+    let scoreAfter = null;
+    if (parts) {
+      const rows = mixRows(all, parts, parts.whole ? 'all' : 'buying', { months, amount: monthly, added });
+      score = mixScore(rows, 'now');
+      if (added) scoreAfter = mixScore(rows, 'after');
+    }
+    return { dial, sug, added, monthly, months, score, scoreAfter };
+  }
+
+  function planDraw() {
+    const plan = state.plan;
+    const all = planPositions();
+    const saved = hasSavedMix();
+    const parts = saved ? mixParts(all, planHold(), planMixMode()) : null;
+    return { plan, all, parts, m: planModel(plan, all, parts) };
+  }
+
+  function renderPlan() {
+    const el = $('plan-page');
+    if (!el) return;
+    renderHistoryBuysRow();
+    if (!state.plan?.today) {
+      el.innerHTML = '';
+      return;
+    }
+    const { plan, all, parts, m } = planDraw();
+    const focused = document.activeElement?.id === 'plan-amount';
+    const marks = planMarksHtml(plan, m);
+    el.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">${monthYear(plan.today.slice(0, 7))}</div>
+            <h2>This month's buy</h2>
+          </div>
+        </div>
+        <div class="panel-body" id="plan-hero">${planHeroHtml(plan, m)}</div>
+        ${planDialHtml(plan, m)}
+        <div id="plan-orders">${planOrdersHtml(plan, all, parts, m)}</div>
+      </div>
+      ${parts ? `<div class="panel" id="plan-mix">${planMixHtml(plan, all, parts, m)}</div>` : planStartHtml(plan, all)}
+      <div class="panel" id="plan-marks"${marks ? '' : ' hidden'}>${marks}</div>`;
+    if (focused) $('plan-amount')?.focus();
+    requestAnimationFrame(() => el.querySelectorAll('.seg').forEach(syncSegIndicator));
+  }
+
+  // While the dial moves: everything around it follows, the dial stays.
+  function renderPlanLive() {
+    if (!state.plan?.today) return;
+    const { plan, all, parts, m } = planDraw();
+    const set = (id, html) => {
+      const node = $(id);
+      if (node) node.innerHTML = html;
+      return node;
+    };
+    set('plan-hero', planHeroHtml(plan, m));
+    set('plan-dial-note', planDialNoteHtml(plan, m));
+    set('plan-orders', planOrdersHtml(plan, all, parts, m));
+    if (parts) {
+      const mix = set('plan-mix', planMixHtml(plan, all, parts, m));
+      mix?.querySelectorAll('.seg').forEach(syncSegIndicator);
+    }
+    const marks = planMarksHtml(plan, m);
+    const node = set('plan-marks', marks);
+    if (node) node.hidden = !marks;
+    $('plan-amount')?.style.setProperty('--v', `${(m.dial.value / m.dial.max) * 100}%`);
+  }
+
+  // The figure: what goes in this month (or went in), your run of months,
+  // and how close the mix is to its target.
+  function planHeroHtml(plan, m) {
+    const month = plan.this_month;
+    const name = planMonthName(plan.today.slice(0, 7));
+    const d = m.dial;
+    let label;
+    let value;
+    let status;
+    if (d.done) {
+      label = `Bought in ${name}`;
+      value = formatEurHtml(month.bought);
+      status = `<span class="tax-status">Done${month.first_date ? ` ${dayMonth(month.first_date)}` : ''}</span>${plan.next_buy_day ? `<span class="summary-horizon">next buy ${shortDate(plan.next_buy_day)}</span>` : ''}`;
+    } else {
+      let when = 'no usual day yet';
+      let late = false;
+      if (plan.buy_day) {
+        if (plan.buy_day === plan.today) when = 'today is your usual day';
+        else if (plan.buy_day > plan.today) when = `usual day ${shortDate(plan.buy_day)}`;
+        else {
+          when = `usual day was ${shortDate(plan.buy_day)}`;
+          late = true;
+        }
+      }
+      label = `To buy in ${name}`;
+      value = d.value > 0 ? formatEurHtml(d.value) : '—';
+      status = `<span class="${late ? 'tax-status is-due' : ''}">Not bought yet</span><span class="summary-horizon">${when}</span>`;
+    }
+    const item = (itemLabel, text, delta = '') => `
+      <span class="summary-item">
+        <span class="summary-item-label">${itemLabel}</span>
+        <span class="summary-item-figures"><span class="summary-item-value">${text}</span>${delta}</span>
+      </span>`;
+    const streak = plan.habit?.streak;
+    let delta = '';
+    if (m.scoreAfter != null) {
+      const diff = m.scoreAfter - m.score;
+      delta = `<span class="summary-item-delta ${numberClass(Math.abs(diff) < 0.05 ? 0 : diff)}">${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}</span>`;
+    }
+    const side = streak != null || m.score != null
+      ? `<div class="summary-secondary tax-secondary">
+          ${streak != null ? item('In a row', `${streak} month${streak === 1 ? '' : 's'}`) : ''}
+          ${m.score != null ? item('Mix on target', `${m.score.toFixed(0)}%`, delta) : ''}
+        </div>`
+      : '';
     return `
-      <div class="bp-amount">
-        <label for="plan-once">${label}</label>
-        <span class="tax-adjust-field plan-amount-field">
-          <em aria-hidden="true">€</em>
-          <input id="plan-once" type="number" inputmode="decimal" min="1" step="50" value="${once ?? ''}" placeholder="${usual ? Math.round(usual) : '500'}">
-        </span>
-        <small>${note}</small>
+      <div class="summary">
+        <div class="summary-main">
+          <div class="summary-label">${label}</div>
+          <div class="summary-value">${value}</div>
+          <div class="summary-change">${status}</div>
+        </div>
+        ${side}
       </div>`;
   }
 
-  // What to buy for `amount`, with the cost line and why. null when nothing
-  // on the list is below its target (or the money buys not one share).
-  function suggestionParts(plan, parts, amount, leftNote) {
-    const targets = state.plan.targets;
-    const { buys, spent, left } = planMath.suggestBuys(parts.buy, targets, amount, { outside: parts.outside });
-    if (!buys.length) return null;
-    const byKey = new Map(parts.buy.map((p) => [p.key, p]));
-    const scope = parts.whole ? 'everything you own' : 'the funds you buy';
-    const fee = typicalOrderFee();
-    const main = buys.reduce((a, b) => (b.eur > a.eur ? b : a));
-    const p = byKey.get(main.key);
-    const now = parts.base ? (p.value / parts.base) * 100 : 0;
-    const why = buys.length === 1
-      ? `<b>Why:</b> ${escapeHtml(positionTitle(p.name))} is ${pct(now)} of ${scope}. Your target is ${pct(targets[p.key] || 0)}.`
-      : `<b>Why:</b> these are furthest below your targets. ${escapeHtml(positionTitle(p.name))} is ${pct(now)} of ${scope}, target ${pct(targets[p.key] || 0)}.`;
-    return {
-      many: buys.length > 1,
-      lines: buys.map((b) => `<span>${formatShares(b.shares)} × ${escapeHtml(positionTitle(byKey.get(b.key).name))}</span>`).join(''),
-      cost: `${formatEur(spent)}${fee != null ? ` + ${formatEur(fee * buys.length)} fee` : ''}${left >= 1 ? ` · ${leftNote(left)}` : ''}`,
-      why,
-    };
+  function planDialNoteHtml(plan, m) {
+    const d = m.dial;
+    const link = (attr, text) => `<button class="plan-link" type="button" ${attr}>${text}</button>`;
+    if (d.done) {
+      return d.value > 0
+        ? `<b>${wholeEur(d.value)}</b> on top of this month · ${link('data-plan-reset', 'Clear')}`
+        : 'Drag to see what more would buy';
+    }
+    if (d.changed) {
+      return `Just this once${d.base ? ` · ${link('data-plan-reset', `Back to ${wholeEur(d.base)}`)}` : ''}${d.value > 0 ? ` · ${link(`data-plan-monthly="${Math.round(d.value)}"`, 'Make it monthly')}` : ''}`;
+    }
+    if (plan.monthly_amount) return `Your monthly amount · ${link('data-plan-monthly=""', 'Follow my buys again')}`;
+    return d.base ? 'Your usual amount' : 'Drag to an amount';
+  }
+
+  function planDialHtml(plan, m) {
+    const d = m.dial;
+    return `
+      <div class="plan-dial">
+        <div class="plan-dial-top">
+          <label for="plan-amount">${d.done ? 'Buy extra' : 'Amount'}</label>
+          <span id="plan-dial-note">${planDialNoteHtml(plan, m)}</span>
+        </div>
+        <div class="mix-slider">
+          <input class="mix-range" id="plan-amount" type="range" min="0" max="${d.max}" step="${d.max > 5000 ? 50 : 10}" value="${Math.round(d.value)}" style="--v:${(d.value / d.max) * 100}%">
+          ${!d.done && d.base ? `<span class="mix-now" style="--p:${d.base / d.max}" aria-hidden="true" title="Your usual amount"></span>` : ''}
+        </div>
+      </div>`;
   }
 
   function nothingNeededText(parts) {
@@ -327,309 +441,243 @@
     return { name: 'DEGIRO', url: 'https://trader.degiro.nl/' };
   }
 
-  function brokerBtn(cls = 'btn btn-primary') {
-    const b = buyBroker();
-    return `<a class="${cls}" href="${b.url}" target="_blank" rel="noopener">Open ${b.name}</a>`;
-  }
-
-  // Not bought yet this month: what to buy.
-  function planBuyHtml(plan, all, parts) {
-    const once = planOnce(plan);
-    const amount = once || plan.expected?.amount;
+  // The orders: what went in this month, and what the dial's amount buys.
+  function planOrdersHtml(plan, all, parts, m) {
     const current = plan.today.slice(0, 7);
-    const amountBtn = `<button class="btn btn-outline" type="button" data-plan-amount>${state.planAmountOpen ? 'Done' : 'Other amount'}</button>`;
-    const editor = state.planAmountOpen ? planOnceEditorHtml(plan, 'Amount this month') : '';
-    const eyebrow = `<div class="bp-eyebrow">Buy this month${once ? ` · ${wholeEur(once)} this time` : ''}</div>`;
-    if (!amount) {
-      return `
-        <div class="bp-card">
-          ${eyebrow}
-          <div class="bp-muted">After three months with a buy, the plan knows your usual amount. Or type what you want to put in.</div>
-          <div class="bp-btns">${amountBtn}</div>
-          ${editor}
-        </div>`;
+    const d = m.dial;
+    const note = (text) => `<div class="plan-note"><span>${text}</span></div>`;
+    let html = '';
+    if (d.done) {
+      const bought = plan.buys?.[current] || [];
+      if (bought.length) {
+        html += `<div class="panel-body tax-list-body plan-orders">${bought.map((b) => taxListRow({
+          name: planPositionFor(b, all)?.name || b.name,
+          meta: `${sharesText(b.shares)} · ${dayMonth(b.date)}`,
+          value: formatEur(b.eur),
+          sub: b.fee ? `incl. ${formatEur(b.fee)} fee` : '',
+        })).join('')}</div>`;
+      }
+      if (!parts || !(d.value > 0)) return html;
+      html += `<div class="plan-subhead">Extra, with ${wholeEur(d.value)}</div>`;
+    } else if (!parts) {
+      return all.length ? note('Set a target mix below to see what to buy with it.') : '';
+    } else if (!(d.amount > 0)) {
+      return note('Drag to an amount to see what it buys.');
     }
-    const s = suggestionParts(plan, parts, amount, (left) => `${wholeEur(left)} carries to ${planMonthName(planMath.shiftMonth(current, 1))}`);
-    if (!s) {
-      return `
-        <div class="bp-card">
-          ${eyebrow}
-          <div class="bp-big">Nothing needed</div>
-          <div class="bp-muted">${nothingNeededText(parts)}</div>
-          <div class="bp-btns">${amountBtn}</div>
-          ${editor}
-        </div>`;
-    }
-    return `
-      <div class="bp-card">
-        ${eyebrow}
-        <div class="bp-big${s.many ? ' is-list' : ''}">${s.lines}</div>
-        <div class="bp-muted">${s.cost}</div>
-        <div class="bp-why"><div>${s.why}</div></div>
-        <div class="bp-btns">${brokerBtn()}${amountBtn}</div>
-        ${editor}
-      </div>`;
-  }
+    if (!m.sug) return html + note(nothingNeededText(parts));
 
-  // After this month's buy: room for an extra one, on the same mix. Kept
-  // quiet: one row with the amount, then a plain list of what to buy.
-  function planExtraHtml(plan, parts) {
-    const once = planOnce(plan);
-    if (!state.planExtraOpen && !once) {
-      return '<button class="bp-extra-open" type="button" data-plan-extra>+ Buy extra</button>';
-    }
-    let body = '<div class="bp-extra-hint">Type an amount to see what to buy.</div>';
-    if (once) {
-      const s = suggestionParts(plan, parts, once, (left) => `${wholeEur(left)} left over`);
-      body = s
-        ? `<div class="bp-extra-list">${s.lines}</div>
-           <div class="bp-extra-foot">
-             <span>${s.cost}</span>
-             ${brokerBtn('bp-extra-go')}
-           </div>`
-        : `<div class="bp-extra-hint">${nothingNeededText(parts)}</div>`;
-    }
-    return `
-      <div class="bp-extra">
-        <div class="bp-extra-head">
-          <span class="bp-eyebrow">Extra buy</span>
-          <span class="tax-adjust-field plan-amount-field">
-            <em aria-hidden="true">€</em>
-            <input id="plan-once" type="number" inputmode="decimal" min="1" step="50" value="${once ?? ''}" placeholder="${Math.round(plan.expected?.amount || 500)}" aria-label="How much extra">
-          </span>
-          <button class="bp-extra-close" type="button" data-plan-extra aria-label="Close extra buy">×</button>
-        </div>
-        ${body}
-      </div>`;
-  }
-
-  // Months with a buy since the mix was set (this one included once in).
-  function buysSinceMix(plan) {
-    const from = plan.set_at ? plan.set_at.slice(0, 7) : plan.today.slice(0, 7);
-    return (plan.habit?.months || []).filter((m) => m.bought && m.month >= from).length;
-  }
-
-  // Bought this month: what went in, what it did, how far the road is.
-  function planDoneHtml(plan, all, parts) {
-    const month = plan.this_month;
-    const current = month.month;
-    const bought = plan.buys?.[current] || [];
-    const total = bought.reduce((s, b) => s + b.eur, 0);
-    const line = bought.length
-      ? `${bought.map((b) => buyLine(b, all)).join(' + ')} · ${formatEur(total)} with fee`
-      : `${formatEur(month.bought)} added`;
     const targets = state.plan.targets;
-    const scope = parts.whole ? 'of everything you own' : 'of the funds you buy';
-
-    // The fund this month's money went to most, before and after.
-    let effect = '';
-    const inBuy = bought
-      .map((b) => ({ b, p: planPositionFor(b, parts.buy) }))
-      .filter((x) => x.p);
-    if (inBuy.length && parts.base > 0) {
-      const added = inBuy.reduce((s, x) => s + (x.b.eur - x.b.fee), 0);
-      const perKey = new Map();
-      inBuy.forEach((x) => perKey.set(x.p.key, (perKey.get(x.p.key) || 0) + x.b.eur - x.b.fee));
-      const [key, eur] = [...perKey.entries()].reduce((a, b) => (b[1] > a[1] ? b : a));
-      const p = parts.buy.find((x) => x.key === key);
-      const before = ((p.value - eur) / (parts.base - added)) * 100;
-      const after = (p.value / parts.base) * 100;
-      const fmt = Math.round(before) === Math.round(after) ? (v) => `${v.toFixed(1)}%` : pct;
-      effect = `<div class="bp-between"><span><b>${escapeHtml(positionTitle(p.name))} ${fmt(before)} → ${fmt(after)}</b> ${scope}</span><span class="bp-nowrap">goal ${pct(targets[key] || 0)}</span></div>`;
-    }
-
-    const amount = plan.expected?.amount;
-    const toGo = planMonthsToGo(parts, targets, amount);
-    const done = Math.max(1, buysSinceMix(plan));
-    let road = '';
-    if (toGo === 0) {
-      road = '<div class="bp-small">You are on your mix. Each buy keeps you there.</div>';
-    } else if (toGo != null) {
-      const totalSteps = done + toGo;
-      const steps = totalSteps <= 24
-        ? `<div class="bp-steps">${Array.from({ length: totalSteps }, (_, i) => `<span${i < done ? ' class="is-done"' : ''}></span>`).join('')}</div>`
-        : `<div class="bp-steps is-bar"><span style="width:${(done / totalSteps) * 100}%"></span></div>`;
-      road = `${steps}<div class="bp-between bp-small"><span>${done} of ${totalSteps} buys toward your mix</span><span class="bp-nowrap">around ${monthYear(planMath.shiftMonth(current, toGo))}</span></div>`;
-    } else if (amount) {
-      road = `<div class="bp-small">At ${wholeEur(amount)} a month your mix is more than 20 years away without selling.</div>`;
-    }
-    return `
-      <div class="bp-card">
-        <div class="bp-big">${planMonthName(current)} is in.</div>
-        <div class="bp-muted">${line}</div>
-        ${effect || road ? `<div class="bp-why">${effect}${road}</div>` : ''}
-        ${planExtraHtml(plan, parts)}
-      </div>`;
-  }
-
-  function mixBarHtml(segments, colors, { thin = false, hold = new Set() } = {}) {
-    return `<div class="bp-bar${thin ? ' is-thin' : ''}" aria-hidden="true">${segments
-      .filter((s) => s.w > 0.001)
-      .map((s) => `<span class="${hold.has(s.key) ? 'is-hold' : ''}" style="flex:${s.w};background-color:${colors.get(s.key) || '#94a3b8'}"></span>`)
-      .join('')}</div>`;
-  }
-
-  // The mix: now and where the buys take it. Shown over everything you own
-  // or over the funds you buy; the targets are kept the way they were set.
-  function planMixHtml(plan, all, parts, colors) {
-    const targets = state.plan.targets;
-    const hold = planHold();
-    const amount = plan.expected?.amount;
-    const months = planMonthsToGo(parts, targets, amount);
-    const view = parts.held.length ? (state.planMixView || (parts.whole ? 'all' : 'buying')) : 'buying';
-    const total = all.reduce((s, p) => s + p.value, 0);
-    const setSum = parts.buy.reduce((s, p) => s + (Number(targets[p.key]) || 0), 0) || 100;
-
-    let rows;
-    if (view === 'buying') {
-      rows = parts.buy.map((p) => ({
-        p,
-        now: parts.buyValue ? (p.value / parts.buyValue) * 100 : 0,
-        goal: ((Number(targets[p.key]) || 0) / setSum) * 100,
-      }));
-    } else {
-      // Funds on hold keep their value while the total grows by the buys.
-      const future = total + (months && amount ? months * amount : 0);
-      const heldGoal = parts.whole ? Math.max(0, 100 - setSum) : (parts.heldValue / future) * 100;
-      rows = all.map((p) => {
-        const held = hold.has(p.key);
-        let goal;
-        if (held) goal = parts.heldValue ? (p.value / parts.heldValue) * heldGoal : 0;
-        else goal = parts.whole ? Number(targets[p.key]) || 0 : ((Number(targets[p.key]) || 0) / setSum) * (100 - heldGoal);
-        return { p, now: total ? (p.value / total) * 100 : 0, goal, held };
+    const { buys, spent, left } = m.sug;
+    const byKey = new Map(parts.buy.map((p) => [p.key, p]));
+    const fee = typicalOrderFee();
+    const fees = fee != null ? fee * buys.length : null;
+    const rows = buys.map((b) => {
+      const p = byKey.get(b.key);
+      const now = parts.base ? (p.value / parts.base) * 100 : 0;
+      return taxListRow({
+        name: p.name,
+        meta: `${sharesText(b.shares)} · ${pct(now)} now, target ${pct(targets[p.key] || 0)}`,
+        value: formatEur(b.eur),
       });
-    }
+    }).join('');
+    const broker = buyBroker();
+    return `${html}
+      <div class="panel-body tax-list-body plan-orders">${rows}</div>
+      <div class="plan-note">
+        <span>${formatEur(spent)}${fees != null ? ` + ${formatEur(fees)} fee${spent > 0 && !state.hideAmounts ? ` (${((fees / spent) * 100).toFixed(1)}%)` : ''}` : ''}</span>
+        <span>${left >= 1 ? (d.done ? `${wholeEur(left)} left over` : `${wholeEur(left)} carries to ${planMonthName(planMath.shiftMonth(current, 1))}`) : ''}</span>
+      </div>
+      <div class="tax-actions">
+        <a class="settings-row" href="${broker.url}" target="_blank" rel="noopener">
+          ${PLAN_ICONS.out}
+          <span><strong>Open ${broker.name}</strong><small>Place the order${buys.length === 1 ? '' : 's'} there</small></span>
+          ${PLAN_CHEVRON}
+        </a>
+      </div>`;
+  }
 
-    const current = plan.today.slice(0, 7);
-    const done = plan.this_month?.state === 'done';
-    let goalLabel = 'Target';
-    let togo = '';
-    if (mixNeedsSelling(parts, targets)) togo = 'needs a sale';
-    else if (months === 0) togo = 'on target';
-    else if (months != null) {
-      goalLabel = `Target · around ${monthYear(planMath.shiftMonth(current, done ? months : months - 1))}`;
-      togo = `${months} buy${months === 1 ? '' : 's'} to go`;
-    } else if (amount) togo = '20+ years';
+  // The mix as one picture: a bar for now, one for after the buy on the
+  // dial, and a thinner one for the target. One colour per fund (largest
+  // first), with the funds listed under it. Green and red stay out: they
+  // mean gain and loss everywhere else. Funds on hold are grey.
+  const MIX_COLORS = ['var(--primary)', '#f59e0b', '#a78bfa', '#22d3ee', '#f472b6', '#94a3b8'];
+
+  function mixBodyHtml(rows, { nowLabel = 'Now', afterLabel = '', goalLabel = '' } = {}) {
+    let n = 0;
+    const shaded = rows.map((r) => ({
+      ...r,
+      color: r.held
+        ? 'color-mix(in srgb, var(--muted-foreground) 32%, var(--card))'
+        : MIX_COLORS[Math.min(n++, MIX_COLORS.length - 1)],
+    }));
+    const hasGoal = shaded.some((r) => r.goal != null);
+    const hasAfter = shaded.some((r) => r.after != null);
+    const bar = (field, thin) => `<div class="plan-bar${thin ? ' is-thin' : ''}" aria-hidden="true">${shaded
+      .filter((r) => r[field] > 0.1)
+      .map((r) => `<span style="flex:${r[field].toFixed(2)};background:${r.color}"></span>`)
+      .join('')}</div>`;
+    return `
+      <div class="panel-body plan-mix">
+        <div class="plan-bar-label"><span>${nowLabel}</span></div>
+        ${bar('now', false)}
+        ${hasAfter ? `<div class="plan-bar-label"><span>After this buy</span><span>${afterLabel}</span></div>${bar('after', false)}` : ''}
+        ${hasGoal ? `<div class="plan-bar-label"><span>Target</span><span>${goalLabel}</span></div>${bar('goal', true)}` : ''}
+        <div class="plan-legend">
+          ${shaded.map((r) => `
+            <div class="${r.held ? 'is-hold' : ''}">
+              <i style="background:${r.color}"></i>
+              <span title="${escapeHtml(r.p.name)}">${escapeHtml(positionTitle(r.p.name))}</span>
+              ${r.held ? '<em>hold</em>' : ''}
+              <b>${pct(r.now)}${r.goal != null ? ` <small>→ ${pct(r.goal)}</small>` : ''}</b>
+            </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  // The mix: each fund now, after the buy on the dial, and at the target.
+  // Shown over everything you own or over the funds you buy; the targets
+  // are kept the way they were set.
+  function planMixHtml(plan, all, parts, m) {
+    const view = parts.held.length ? (state.planMixView || (parts.whole ? 'all' : 'buying')) : 'buying';
+    const rows = mixRows(all, parts, view, { months: m.months, amount: m.monthly, added: m.added });
+    let road = '';
+    if (mixNeedsSelling(parts, state.plan.targets)) road = 'needs a sale';
+    else if (m.months === 0) road = 'on target';
+    else if (m.months != null) road = `${m.months} buy${m.months === 1 ? '' : 's'} to go`;
+    else if (m.monthly) road = '20+ years';
+    const after = m.scoreAfter != null ? `${m.score.toFixed(1)}% → ${m.scoreAfter.toFixed(1)}% on target` : '';
 
     const seg = parts.held.length ? `
-      <div class="seg seg-compact bp-seg" id="plan-mix-view" role="group" aria-label="Show the mix of">
+      <div class="seg seg-compact" id="plan-mix-view" role="group" aria-label="Show the mix of">
         <button type="button" class="${view === 'all' ? 'active' : ''}" data-plan-view="all">Everything</button>
         <button type="button" class="${view === 'buying' ? 'active' : ''}" data-plan-view="buying">Funds I buy</button>
       </div>` : '';
+    const note = view === 'buying' && parts.held.length
+      ? `<div class="plan-note"><span>On hold, not counted here: ${parts.held.map((p) => escapeHtml(positionTitle(p.name))).join(', ')}.</span></div>`
+      : '';
     return `
-      <div class="bp-card">
-        <div class="bp-between"><div class="bp-eyebrow">Your mix</div>${seg}</div>
-        <div class="bp-barlabel"><span>Now</span></div>
-        ${mixBarHtml(rows.map((r) => ({ key: r.p.key, w: r.now })), colors, { hold })}
-        <div class="bp-barlabel"><span>${goalLabel}</span><span>${togo}</span></div>
-        ${mixBarHtml(rows.map((r) => ({ key: r.p.key, w: r.goal })), colors, { thin: true, hold })}
-        <div class="bp-legend">
-          ${rows.map((r) => `
-            <div>
-              <i class="${r.held ? 'is-hold' : ''}" style="background-color:${colors.get(r.p.key)}"></i>
-              <span>${escapeHtml(positionTitle(r.p.name))}</span>${r.held ? '<em class="bp-tag">hold</em>' : ''}
-              <b>${pct(r.now)}${r.held ? '' : ` <small>→ ${pct(r.goal)}</small>`}</b>
-            </div>`).join('')}
+      <div class="panel-header">
+        <div>
+          <div class="panel-kicker">Where your monthly buy goes</div>
+          <h2>Target mix</h2>
         </div>
-        <div class="bp-between bp-mix-foot">
-          <span>${view === 'buying' && parts.held.length ? `On hold, not counted here: ${parts.held.map((p) => escapeHtml(positionTitle(p.name))).join(', ')}.` : ''}</span>
-          <button class="btn btn-ghost btn-tiny" type="button" data-mix-open>Edit mix</button>
+        ${seg}
+      </div>
+      ${mixBodyHtml(rows, { afterLabel: after, goalLabel: road })}
+      ${note}
+      <div class="tax-actions">
+        <button class="settings-row" type="button" data-mix-open>
+          ${PLAN_ICONS.mix}
+          <span><strong>Edit mix</strong><small>Buy or hold per fund, and the share of each</small></span>
+          ${PLAN_CHEVRON}
+        </button>
+      </div>`;
+  }
+
+  // The marks your buys work toward, nearest first: the mix on target, a
+  // round number of months, a round sum added. They follow the dial: more
+  // each month brings them closer.
+  function planMarksHtml(plan, m) {
+    const habit = plan.habit;
+    const current = plan.today.slice(0, 7);
+    const done = m.dial.done;
+    const marks = [];
+    const next = (list, value) => list.find((x) => x > value);
+    if (m.months != null) {
+      marks.push(m.months === 0
+        ? { buys: 0, title: 'Mix on target', sub: 'Each buy keeps you there' }
+        : { buys: m.months, title: 'Mix on target', sub: `${m.score.toFixed(0)}% there now` });
+    }
+    if (habit?.months?.length) {
+      const count = next([3, 6, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120, 150, 180, 240, 300], habit.bought);
+      if (count) marks.push({ buys: count - habit.bought, title: `${count} months bought`, sub: `${habit.bought} so far` });
+      const run = next([3, 6, 12, 18, 24, 30, 36, 48, 60, 72, 84, 96, 108, 120], habit.streak);
+      if (run && run !== count) marks.push({ buys: run - habit.streak, title: `${run} months in a row`, sub: `${habit.streak} now` });
+    }
+    if (m.monthly > 0 && !state.hideAmounts) {
+      const invested = plan.invested || 0;
+      const goal = next([1000, 2500, 5000, 10000, 25000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000], invested);
+      if (goal) marks.push({ buys: Math.ceil((goal - invested) / m.monthly), title: `${wholeEur(goal)} added`, sub: `${wholeEur(invested)} so far` });
+    }
+    if (!marks.length) return '';
+    const when = (buys) => {
+      if (buys === 0) return 'Reached';
+      const offset = done ? buys : buys - 1;
+      return offset <= 0 ? 'This month' : planMonthName(planMath.shiftMonth(current, offset), { month: 'short', year: 'numeric' });
+    };
+    return `
+      <div class="panel-header">
+        <div>
+          <div class="panel-kicker">${m.monthly > 0 ? `At ${wholeEur(roundAmount(m.monthly))} a month` : 'One buy a month'}</div>
+          <h2>Next marks</h2>
+        </div>
+      </div>
+      <div class="plan-marks">
+        ${marks.sort((a, b) => a.buys - b.buys).map((mark) => `
+          <div class="settings-row settings-row-static">
+            ${mark.buys === 0 ? PLAN_ICONS.reached : PLAN_ICONS.mark}
+            <span><strong>${mark.title}</strong><small>${mark.sub}${mark.buys > 0 ? ` · ${mark.buys} buy${mark.buys === 1 ? '' : 's'} to go` : ''}</small></span>
+            <span class="plan-mark-when">${when(mark.buys)}</span>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  // Before a mix: what you hold today, and the way to set one.
+  function planStartHtml(plan, all) {
+    if (!all.length) {
+      return `
+        <div class="panel">
+          <div class="panel-header"><div><div class="panel-kicker">Not set yet</div><h2>Target mix</h2></div></div>
+          <div class="panel-body"><div class="muted-empty">Once you hold a position, you can set the mix you work toward here.</div></div>
+        </div>`;
+    }
+    const total = all.reduce((s, p) => s + p.value, 0);
+    const hasRecent = recentBuyWeights(all).size > 0;
+    const preset = state.planPreset || (hasRecent ? 'recent' : 'equal');
+    const presets = [
+      hasRecent ? ['recent', 'Like my last 6 buys'] : null,
+      ['equal', 'Equal split'],
+      ['own', 'My own'],
+    ].filter(Boolean);
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">Not set yet</div>
+            <h2>Target mix</h2>
+          </div>
+        </div>
+        ${mixBodyHtml(all.map((p) => ({ p, now: total ? (p.value / total) * 100 : 0 })), { nowLabel: 'Today' })}
+        <div class="bp-start plan-start">
+          <div>
+            <strong>Pick a target mix once</strong>
+            <small>Each month you then see here what to buy. Nothing gets sold.</small>
+          </div>
+          <div class="seg seg-compact" role="group" aria-label="Start from">
+            ${presets.map(([key, text]) => `<button type="button" class="${key === preset ? 'active' : ''}" data-plan-preset="${key}">${text}</button>`).join('')}
+          </div>
+          <button class="btn btn-primary" type="button" data-mix-open>Set target mix</button>
         </div>
       </div>`;
   }
 
-  // The next round number worth reaching: months bought, or euros added.
-  function nextMark(plan) {
-    const habit = plan.habit;
-    if (!habit?.months?.length) return '';
-    const current = plan.today.slice(0, 7);
-    const doneNow = plan.this_month?.state === 'done';
-    const when = (buys) => {
-      const offset = doneNow ? buys : buys - 1;
-      if (offset <= 0) return 'this month';
-      const key = planMath.shiftMonth(current, offset);
-      return `in ${offset >= 11 ? monthYear(key) : planMonthName(key)}`;
-    };
-    const marks = [3, 6, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120, 150, 180, 240, 300];
-    const count = marks.find((m) => m > habit.bought);
-    let best = count ? { buys: count - habit.bought, text: `${count} months bought` } : null;
-    const amount = plan.expected?.amount;
-    if (amount && !state.hideAmounts) {
-      const euros = [1000, 2500, 5000, 10000, 25000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000];
-      const goal = euros.find((e) => e > (plan.invested || 0));
-      if (goal) {
-        const buys = Math.ceil((goal - (plan.invested || 0)) / amount);
-        if (!best || buys < best.buys) best = { buys, text: `${wholeEur(goal)} added` };
-      }
-    }
-    return best ? `Next mark: ${best.text}, ${when(best.buys)}.` : '';
-  }
-
-  function habitGridHtml(plan, years) {
-    const habit = plan.habit;
-    const current = plan.today.slice(0, 7);
-    const byMonth = new Map(habit.months.map((m) => [m.month, m]));
-    const lastYear = Number(current.slice(0, 4));
-    const firstYear = Math.max(Number(habit.first.slice(0, 4)), lastYear - years + 1);
-    const letters = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-    let html = `<span></span>${letters.map((l) => `<span class="bp-h">${l}</span>`).join('')}`;
-    for (let y = firstYear; y <= lastYear; y++) {
-      html += `<span>${y}</span>`;
-      for (let m = 1; m <= 12; m++) {
-        const key = `${y}-${String(m).padStart(2, '0')}`;
-        const info = byMonth.get(key);
-        let cls = 'is-none';
-        let label = planMonthName(key, { month: 'short', year: 'numeric' });
-        if (key === current) {
-          cls = info?.bought ? 'is-new' : 'is-now';
-          label += info?.bought ? ' · bought' : ' · open';
-        } else if (key >= habit.first && key < current) {
-          cls = info?.bought ? '' : 'is-miss';
-          label += info?.bought ? ' · bought' : ' · no buy';
-        }
-        html += `<span class="bp-d ${cls}" title="${label}"${cls === 'is-none' ? '' : ` data-plan-history="${key}"`}></span>`;
-      }
-    }
-    return `<div class="bp-months">${html}</div>`;
-  }
-
-  function planHabitHtml(plan, { big }) {
-    const habit = plan.habit;
+  // The buys month by month live in History: one row there opens the sheet.
+  function renderHistoryBuysRow() {
+    const slot = $('history-buys');
+    if (!slot) return;
+    const plan = state.plan;
+    const habit = plan?.habit;
     if (!habit?.months?.length) {
-      return `
-        <div class="bp-card">
-          <div class="bp-eyebrow">Your habit</div>
-          <div class="bp-muted">Your first monthly buy starts the habit. After three months the plan knows your usual amount and day.</div>
-        </div>`;
+      slot.innerHTML = '';
+      return;
     }
     const expected = plan.expected;
-    const sentence = expected?.amount
-      ? `You add about <em>${wholeEur(roundAmount(expected.amount))}</em> around the <em>${ordinalDay(expected.day)}</em> of each month.`
-      : 'Once you buy three months running, the plan learns your amount and day.';
-    const mark = nextMark(plan);
-    const chevron = '<span class="bp-more">All buys<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>';
-    if (big) {
-      return `
-        <div class="bp-card bp-habit" role="button" tabindex="0" data-plan-history="" aria-label="Your buys, month by month">
-          <div class="bp-between"><div class="bp-eyebrow">Your habit</div>${chevron}</div>
-          <div class="bp-habit-line">${sentence}</div>
-          ${habitGridHtml(plan, 3)}
-          <div class="bp-stats">
-            <div><b>${habit.bought} of ${habit.of}</b>months bought</div>
-            <div><b>${habit.streak}</b>in a row</div>
-            <div><b>${wholeEur(plan.invested || 0)}</b>added by you</div>
-          </div>
-          ${mark ? `<div class="bp-foot is-left">${mark}</div>` : ''}
-        </div>`;
-    }
-    return `
-      <div class="bp-card bp-habit" role="button" tabindex="0" data-plan-history="" aria-label="Your buys, month by month">
-        <div class="bp-between"><div class="bp-eyebrow">Your habit</div>${chevron}</div>
-        <div class="bp-habit-line is-small">${sentence}</div>
-        ${habitGridHtml(plan, 2)}
-        <div class="bp-small bp-stat-line"><b>${habit.bought} of ${habit.of}</b> months bought · <b>${habit.streak}</b> in a row · ${wholeEur(plan.invested || 0)} added</div>
-        ${mark ? `<div class="bp-foot is-left">${mark}</div>` : ''}
-      </div>`;
+    slot.innerHTML = `
+      <button class="settings-row" type="button" data-plan-history="">
+        ${PLAN_ICONS.list}
+        <span><strong>Your buys</strong><small>${habit.bought} of ${habit.of} months · ${habit.streak} in a row${expected?.amount ? ` · about ${wholeEur(roundAmount(expected.amount))} around the ${ordinalDay(expected.day)}` : ''}</small></span>
+        ${PLAN_CHEVRON}
+      </button>`;
   }
 
   // ─── Every buy, month by month ─────────────────────────────────────
@@ -672,32 +720,27 @@
     const habit = plan.habit;
     const current = plan.today.slice(0, 7);
 
-    // Then and now, in today's colors (funds since sold in grey).
-    let compare = '<div class="bp-card bp-then"><div class="bp-eyebrow">A year ago and now</div><div class="bp-muted">Loading…</div></div>';
+    // Then and now: each fund's share a year ago and today.
+    const then = (inner, figure = '') => `
+      <div class="plan-hist-year">
+        <div class="plan-hist-head"><strong>A year ago and now</strong><span>${figure}</span></div>
+        <div class="plan-hist-list">${inner}</div>
+      </div>`;
+    let compare = then('<div class="plan-hist-row is-quiet"><span class="plan-hist-what">Loading…</span></div>');
     if (thenData) {
       const keys = all.map((p) => p.key);
       thenData.rows.forEach((r) => { if (!keys.includes(r.key)) keys.push(r.key); });
-      const colors = mixColors(all.map((p) => p.key));
-      thenData.rows.forEach((r) => { if (!colors.has(r.key)) colors.set(r.key, '#94a3b8'); });
       const thenTotal = thenData.rows.reduce((s, r) => s + r.value, 0);
       const nowTotal = all.reduce((s, p) => s + p.value, 0);
-      const order = (rows) => keys.map((k) => rows.find((r) => r.key === k)).filter(Boolean);
-      compare = `
-        <div class="bp-card bp-then">
-          <div class="bp-eyebrow">A year ago and now</div>
-          <div class="bp-barlabel"><span>${formatDay(thenData.date)}</span><span>${wholeEur(thenTotal)}</span></div>
-          ${mixBarHtml(order(thenData.rows).map((r) => ({ key: r.key, w: r.value })), colors)}
-          <div class="bp-barlabel"><span>Today</span><span>${wholeEur(nowTotal)}</span></div>
-          ${mixBarHtml(all.map((p) => ({ key: p.key, w: p.value })), colors)}
-          <div class="bp-legend">
-            ${keys.map((k) => {
-              const t = thenData.rows.find((r) => r.key === k);
-              const n = all.find((p) => p.key === k);
-              const name = (n || t).name;
-              return `<div><i style="background:${colors.get(k)}"></i><span>${escapeHtml(positionTitle(name))}</span><b>${t && thenTotal ? pct((t.value / thenTotal) * 100) : '—'} <small>→ ${n && nowTotal ? pct((n.value / nowTotal) * 100) : 'sold'}</small></b></div>`;
-            }).join('')}
-          </div>
-        </div>`;
+      compare = then(keys.map((k) => {
+        const t = thenData.rows.find((r) => r.key === k);
+        const n = all.find((p) => p.key === k);
+        return `
+          <div class="plan-hist-row is-share">
+            <span class="plan-hist-what">${escapeHtml(positionTitle((n || t).name))}</span>
+            <span class="plan-hist-eur"><small>${t && thenTotal ? pct((t.value / thenTotal) * 100) : '—'} →</small> ${n && nowTotal ? pct((n.value / nowTotal) * 100) : 'sold'}</span>
+          </div>`;
+      }).join(''), `${wholeEur(thenTotal)} → ${wholeEur(nowTotal)}`);
     }
 
     const byYear = new Map();
@@ -713,7 +756,7 @@
       const rows = months.map((m) => {
         const buys = plan.buys?.[m.month] || [];
         const open = m.month === current && !m.bought;
-        const dot = open ? 'is-now' : m.bought ? '' : 'is-miss';
+        const dot = open ? 'is-open' : m.bought ? '' : 'is-miss';
         let what;
         let figure = '';
         if (buys.length) {
@@ -726,24 +769,24 @@
           what = open ? 'Still open' : 'No buy';
         }
         return `
-          <div class="bp-hist-row${m.bought ? '' : ' is-quiet'}" data-buys-month="${m.month}">
-            <span class="bp-d ${dot}"></span>
-            <span class="bp-hist-month">${planMonthName(m.month, { month: 'short' })}</span>
-            <span class="bp-hist-what">${what}</span>
-            <span class="bp-hist-eur">${figure}</span>
+          <div class="plan-hist-row${m.bought ? '' : ' is-quiet'}" data-buys-month="${m.month}">
+            <span class="plan-dot ${dot}"></span>
+            <span class="plan-hist-month">${planMonthName(m.month, { month: 'short' })}</span>
+            <span class="plan-hist-what">${what}</span>
+            <span class="plan-hist-eur">${figure}</span>
           </div>`;
       }).join('');
       return `
-        <div class="bp-hist-year">
-          <div class="bp-hist-head"><strong>${year}</strong><span>${bought} month${bought === 1 ? '' : 's'} bought · ${wholeEur(added)} added</span></div>
-          <div class="bp-card bp-hist-list">${rows}</div>
+        <div class="plan-hist-year">
+          <div class="plan-hist-head"><strong>${year}</strong><span>${bought} month${bought === 1 ? '' : 's'} bought · ${wholeEur(added)} added</span></div>
+          <div class="plan-hist-list">${rows}</div>
         </div>`;
     }).join('');
 
     const body2 = body.closest('.dialog-body');
     const keep = body2 ? body2.scrollTop : 0;
     body.innerHTML = `
-      <div class="bp-hist-summary"><b>${habit.bought} of ${habit.of}</b> months bought · <b>${habit.streak}</b> in a row · ${wholeEur(plan.invested || 0)} added by you</div>
+      <div class="plan-hist-summary"><b>${habit.bought} of ${habit.of}</b> months bought · <b>${habit.streak}</b> in a row · ${wholeEur(plan.invested || 0)} added by you</div>
       ${years}
       ${compare}`;
     if (focusMonth) {
@@ -1067,18 +1110,10 @@
         renderPlan();
         return;
       }
-      if (e.target.closest('[data-plan-amount]')) {
-        state.planAmountOpen = !state.planAmountOpen;
+      if (e.target.closest('[data-plan-reset]')) {
+        state.planDraft = null;
+        setPlanOnce(state.plan, null);
         renderPlan();
-        if (state.planAmountOpen) $('plan-once')?.focus();
-        return;
-      }
-      if (e.target.closest('[data-plan-extra]')) {
-        const open = !(state.planExtraOpen || planOnce(state.plan));
-        state.planExtraOpen = open;
-        if (!open) setPlanOnce(state.plan, null);
-        renderPlan();
-        if (open) $('plan-once')?.focus();
         return;
       }
       const monthly = e.target.closest('[data-plan-monthly]');
@@ -1094,18 +1129,13 @@
           .catch((err) => showToast(err.message, false));
         return;
       }
-      const history = e.target.closest('[data-plan-history]');
-      if (history) openBuysHistory(history.dataset.planHistory || null);
     });
-    page.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.bp-habit')) {
-        e.preventDefault();
-        openBuysHistory(null);
-      }
+    $('history-buys')?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-plan-history]')) openBuysHistory(null);
     });
-    // Typing an amount and then tapping a button: the field's change comes
-    // on pointerdown, before the click. Redrawing then would swallow the
-    // click, so the redraw waits until the press is over.
+    // The dial: everything follows while it moves; letting go keeps the
+    // amount on this device. The full redraw waits until the press is over,
+    // so it never swallows a tap that started on the dial.
     let pressing = false;
     let redraw = false;
     page.addEventListener('pointerdown', () => { pressing = true; }, true);
@@ -1118,10 +1148,17 @@
     }, 0);
     document.addEventListener('pointerup', release, true);
     document.addEventListener('pointercancel', release, true);
+    page.addEventListener('input', (e) => {
+      if (e.target.id !== 'plan-amount') return;
+      state.planDraft = Number(e.target.value);
+      renderPlanLive();
+    });
     page.addEventListener('change', (e) => {
-      if (e.target.id !== 'plan-once') return;
+      if (e.target.id !== 'plan-amount') return;
       const value = Number(e.target.value);
-      setPlanOnce(state.plan, value > 0 ? value : null);
+      const dial = planDial(state.plan);
+      state.planDraft = null;
+      setPlanOnce(state.plan, value > 0 && Math.round(value) !== Math.round(dial.base) ? value : null);
       if (pressing) redraw = true;
       else renderPlan();
     });
