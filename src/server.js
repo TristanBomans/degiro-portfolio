@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const fs = require('fs');
 const express = require('express');
 const { appBundle } = require('./appBundle');
 const { detectMonthlyBuy, monthStatus, buyHabit, buyDayIn } = require('./plan');
@@ -972,8 +973,29 @@ app.get('/api/ping', (_req, res) => {
 });
 
 // ─── Root ────────────────────────────────────────────────────────────
+// The page names its script and styles with a hash of their contents, so a
+// phone never runs a new app.js against an older styles.css: Cloudflare has
+// browsers keep /static files for hours whatever the server says.
+const VERSIONED_ASSETS = ['styles.css', 'auth.js', 'app.js'];
+let cachedIndex = null;
+
+function assetHash(name) {
+  const body = name === 'app.js' ? appBundle() : fs.readFileSync(path.join(__dirname, 'static', name));
+  return crypto.createHash('sha1').update(body).digest('hex').slice(0, 10);
+}
+
+function indexHtml() {
+  if (cachedIndex && process.env.NODE_ENV === 'production') return cachedIndex;
+  let html = fs.readFileSync(path.join(__dirname, 'static', 'index.html'), 'utf8');
+  for (const name of VERSIONED_ASSETS) {
+    html = html.replace(`"/static/${name}"`, `"/static/${name}?v=${assetHash(name)}"`);
+  }
+  cachedIndex = html;
+  return html;
+}
+
 app.get(['/', '/claim/:token'], (_req, res) => {
-  res.sendFile(path.join(__dirname, 'static', 'index.html'));
+  res.type('html').set('Cache-Control', 'no-cache').send(indexHtml());
 });
 
 // ─── PWA assets ──────────────────────────────────────────────────────
