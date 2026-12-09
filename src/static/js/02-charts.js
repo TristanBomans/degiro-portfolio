@@ -1,5 +1,5 @@
-  // Axis labels in the app's own face (--font-sans: Inter, or Apple's system
-  // font), a size under the text around the chart.
+  // Axis labels in the app's own face (--font-sans: DM Sans), a size under
+  // the text around the chart.
   function chartFont() {
     const family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'sans-serif';
     return `${window.matchMedia('(max-width: 860px)').matches ? 11 : 11.5}px ${family}`;
