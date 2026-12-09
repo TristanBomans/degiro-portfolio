@@ -396,13 +396,22 @@ html.dark .brand-mark {
   display: none;
 }
 
+/* Back from a drill-down or a Settings page: the same quiet round button
+   as the eye and sync on the right, and as the back in the sheets. Where it
+   goes is read out, not shown: the title next to it says where you are. */
 .btn.topbar-back {
   flex-shrink: 0;
-  gap: 0.2rem;
-  margin-left: -0.4rem;
-  padding: 0 0.6rem 0 0.35rem;
-  color: var(--primary);
-  font-weight: 600;
+  margin-left: -0.35rem;
+  margin-right: -0.25rem;
+}
+
+.topbar-back-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .topbar-back[hidden] {
@@ -410,8 +419,8 @@ html.dark .brand-mark {
 }
 
 .topbar-back svg {
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 /* Opened from History: one period, stepped with the arrows. */
