@@ -170,6 +170,62 @@ test('transactions map to fills, deposits and skipped rows, and today waits', ()
   assert.deepEqual(mapped.waiting.map((w) => w.quantity), [2]);
 });
 
+// The shape Saxo really sends for a same-day buy and deposit.
+test('today\'s buy and deposit come in, the buy with the costs on its position', () => {
+  const openPositions = new Map([['7852812996', { openPriceInclCosts: 11.585232558139534, currency: 'EUR' }]]);
+  const mapped = mapTransactions([
+    {
+      TransactionType: 'Trade', Event: 'Buy', Date: '2026-12-09', IsIntradayData: true, IntradayAmount: 43, TradeId: '5470871050', PositionId: '7852812996',
+      Instrument: { AssetType: 'Etf', Description: 'State St SPDR MSCI AllCntryWrld IM (Acc) UCITS ETF', Symbol: 'IMIE:xpar', Uic: 448830 },
+      Trades: [{ TradeId: '5470871050', TradedQuantity: 43, Price: 11.525, TradedValue: 495.575, TradeEventType: 'Bought', TradeExecutionTime: '2026-12-09T16:23:15.346666Z' }],
+    },
+    {
+      TransactionType: 'CashTransfer', Event: 'Deposit', FundingSubType: 'DepositFromExternal', Date: '2026-12-09',
+      IsIntradayData: true, IntradayAmount: 500, Currency: 'EUR', Instrument: { AssetType: 'Cash', Uic: 0 },
+    },
+  ], { openPositions });
+  assert.deepEqual(mapped.waiting, []);
+  assert.deepEqual(mapped.skipped, []);
+  assert.deepEqual(mapped.cash, [{ date: '2026-12-09', description: 'Saxo storting', amount: 500 }]);
+  const [fill] = mapped.fills;
+  assert.equal(fill.estimated, true);
+  assert.equal(fill.quantity, 43);
+  assert.equal(fill.value, -495.57);
+  // What Saxo booked the next day: €2.00 commission and €0.59 tax.
+  assert.equal(fill.total, -498.16);
+  assert.equal(fill.date, '2026-12-09T17:23:15');
+});
+
+test('once Saxo books a trade stored the same day, its amounts replace the estimate', async () => {
+  await freshDb('booked-later')(async () => {
+    initDb();
+    const instrument = { ...IMIE, ISINCode: 'IE00B3YLTY66' };
+    const intraday = {
+      TransactionType: 'Trade', Event: 'Buy', Date: '2026-12-10', IsIntradayData: true, TradeId: 'T9', PositionId: 'P9', Instrument: instrument,
+      Trades: [{ TradeId: 'T9', TradedQuantity: 43, Price: 11.525, TradedValue: 495.575, TradeExecutionTime: '2026-12-10T09:31:05Z' }],
+    };
+    const positions = [{ PositionId: 'P9', PositionBase: { Uic: IMIE.Uic, AssetType: 'Etf', Amount: 43, OpenPriceIncludingCosts: 11.59 } }];
+    const fake = fakeSaxo({ transactions: [intraday], positions });
+    const clock = { t: Date.parse('2026-12-10T12:00:00Z') };
+    const saxo = client(fake, clock);
+    await connect(saxo);
+    const first = await syncSaxo(saxo, { ...importers, now: clock.t });
+    assert.equal(first.added, 1);
+    const db = getDb();
+    assert.equal(db.prepare("SELECT total_eur FROM transactions WHERE transaction_id = 'saxo:T9'").get().total_eur, -498.37);
+
+    const booked = { ...buy('2026-12-10', 'T9', 43, 11.525, -498.16, 0), Instrument: instrument };
+    booked.Trades[0].Instrument = instrument;
+    const later = client(fakeSaxo({ transactions: [booked], positions }), clock);
+    await connect(later);
+    const second = await syncSaxo(later, { ...importers, now: clock.t });
+    assert.equal(second.added, 0);
+    assert.equal(second.corrected, 1);
+    const row = db.prepare("SELECT total_eur, fees_eur FROM transactions WHERE transaction_id = 'saxo:T9'").get();
+    assert.deepEqual([row.total_eur, row.fees_eur], [-498.16, -2.59]);
+  });
+});
+
 test('a transaction that does not move the balance as it says is a problem', () => {
   const tx = buy('2026-12-10', 'T1', 43, 11.525, -498.16, 500);
   tx.Cash.After.Balance = 10;

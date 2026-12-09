@@ -23,6 +23,8 @@ const KNOWN_INSTRUMENTS = {
   'ishares core s&p 500 ucits etf': 'IE00B5BMR087',
   'vanguard ftse all-world ucits etf (acc)': 'IE00BK5BQT80',
   'spdr msci acwi imi ucits etf': 'IE00B3YLTY66',
+  // How the Saxo OpenAPI names it.
+  'state st spdr msci allcntrywrld im (acc) ucits etf': 'IE00B3YLTY66',
   'ackermans & van haaren nv': 'BE0003764785',
   'sofina sa': 'BE0003717312',
 };
@@ -198,4 +200,4 @@ async function parseSaxoPdf(buffer) {
   return parseSaxoRows(rowsFromLines(await pdfLines(buffer)));
 }
 
-module.exports = { parseSaxoPdf, parseSaxoRows, rowsFromLines, saxoTradesToCanonical, isinFor };
+module.exports = { parseSaxoPdf, parseSaxoRows, rowsFromLines, saxoTradesToCanonical, isinFor, KNOWN_INSTRUMENTS };

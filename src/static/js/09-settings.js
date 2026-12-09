@@ -220,7 +220,7 @@
       $('saxo-sync-meta').textContent = last?.ok_at ? `Last sync ${shortWhen(last.ok_at)}` : 'Not synced yet';
       copy = last?.error
         ? `The last sync added nothing: ${last.error}`
-        : 'New trades and deposits come in by themselves a few times a day. Today\'s trades follow the next morning, once Saxo has booked them.';
+        : 'New trades and deposits come in by themselves a few times a day. Saxo books a trade overnight; its costs are then checked to the cent.';
     } else if (!status.configured) {
       copy = 'Saxo is not set up on this server yet: it needs a Saxo app key.';
     } else if (status.lost) {

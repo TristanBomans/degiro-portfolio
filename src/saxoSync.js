@@ -5,11 +5,12 @@
  * must take the cash from its "before" to its "after" balance, and the
  * shares per fund (what is stored plus what is new) must equal what Saxo
  * holds now. Anything else Saxo books (dividends, interest, fees) is listed
- * as skipped. Today's transactions carry no IDs yet, so they wait a day.
+ * as skipped. Today's trades are not booked yet: they come in with the
+ * costs on their position and get Saxo's booked amounts on a later sync.
  */
 const { getDb } = require('./database');
 const { col } = require('./config');
-const { isinFor } = require('./saxo');
+const { isinFor, KNOWN_INSTRUMENTS } = require('./saxo');
 
 // Saxo symbols end in the exchange's MIC: IMIE:xpar is IMIE.PA at Yahoo.
 const MIC_SUFFIX = {
@@ -62,8 +63,13 @@ function instrumentOf(tx, trade) {
 /**
  * Transactions → { fills, cash, skipped, waiting, problems }. Pure: the
  * instrument's ISIN is filled in later (see resolveIsins).
+ *
+ * Today's trades are not booked yet: no booked amount, no costs. A buy
+ * still comes in, priced with the costs Saxo puts on its position
+ * (openPositions: PositionId → { openPriceInclCosts, currency }), and
+ * marked estimated; the booked version replaces those amounts later.
  */
-function mapTransactions(transactions) {
+function mapTransactions(transactions, { openPositions = new Map() } = {}) {
   const fills = [];
   const cash = [];
   const skipped = [];
@@ -84,11 +90,35 @@ function mapTransactions(transactions) {
     if (/^trade$/i.test(type)) {
       const trades = (tx.Trades || []).filter((t) => Number(t.TradedQuantity));
       const ids = trades.length && trades.every((t) => t.TradeId || tx.TradeId);
-      if (tx.IsIntradayData || !ids) {
+      const intraday = tx.IsIntradayData || !Number.isFinite(booked);
+      const open = openPositions.get(String(tx.PositionId || ''));
+      const euro = (instrumentOf(tx, trades[0]).currency === 'EUR') && (!open?.currency || open.currency === 'EUR');
+      if (!ids || (intraday && !euro)) {
         for (const t of trades.length ? trades : [{}]) {
           const instrument = instrumentOf(tx, t);
           const qty = Math.abs(Number(t.TradedQuantity) || 0);
           waiting.push({ day, instrument, quantity: isSell(tx.Event, t) ? -qty : qty });
+        }
+        continue;
+      }
+      if (intraday) {
+        for (const t of trades) {
+          const instrument = instrumentOf(tx, t);
+          const qty = Math.abs(Number(t.TradedQuantity));
+          const quantity = isSell(tx.Event, t) ? -qty : qty;
+          const price = Math.abs(Number(t.Price));
+          const value = round2(-quantity * price);
+          // One trade, one position: its open price includes the costs.
+          const withCosts = quantity > 0 && trades.length === 1 && Number(open?.openPriceInclCosts) > 0;
+          const total = withCosts ? round2(-quantity * open.openPriceInclCosts) : value;
+          fills.push({
+            tradeId: String(t.TradeId || tx.TradeId),
+            date: brusselsTime(t.TradeExecutionTime) || `${day}T00:00:00`,
+            instrument, quantity, price, value, total,
+            fees: round2(total - value),
+            exchangeRate: 1,
+            estimated: true,
+          });
         }
         continue;
       }
@@ -121,12 +151,10 @@ function mapTransactions(transactions) {
     }
 
     const transfer = /cash\s*transfer|deposit|withdraw/i.test(`${type} ${tx.Event || ''} ${tx.TransactionTypeDisplay || ''}`);
-    if (transfer && Number.isFinite(booked) && booked !== 0) {
-      if (tx.IsIntradayData) {
-        waiting.push({ day, cash: booked });
-        continue;
-      }
-      cash.push({ date: day, description: booked < 0 ? 'Saxo opname' : 'Saxo storting', amount: round2(booked) });
+    // Today's deposit has only an IntradayAmount, which is its amount.
+    const amount = Number.isFinite(booked) ? booked : Number(tx.IntradayAmount);
+    if (transfer && Number.isFinite(amount) && amount !== 0) {
+      cash.push({ date: day, description: amount < 0 ? 'Saxo opname' : 'Saxo storting', amount: round2(amount) });
       continue;
     }
 
@@ -194,8 +222,9 @@ async function resolveIsins(client, instruments) {
     else if (!known[i.uic]) missing.push(i);
   }
   if (missing.length) {
+    // Funds already in the portfolio, then funds Saxo is known to name.
     const held = getDb().prepare("SELECT isin FROM stocks WHERE isin NOT LIKE 'SAXO:%'").all().map((r) => r.isin);
-    for (const isin of held) {
+    for (const isin of new Set([...held, ...Object.values(KNOWN_INSTRUMENTS)])) {
       if (!missing.some((i) => !known[i.uic])) break;
       if (!probed[isin]) {
         try {
@@ -242,16 +271,16 @@ function isoDay(ms) {
  */
 function knownFill(db, claimed, fill, isin) {
   const id = `saxo:${fill.tradeId}`;
-  const exact = db.prepare('SELECT id FROM transactions WHERE transaction_id = ?').get(id);
-  if (exact) return true;
+  const exact = db.prepare('SELECT id, total_eur FROM transactions WHERE transaction_id = ?').get(id);
+  if (exact) return exact;
   const candidates = db.prepare(`
-    SELECT t.id, t.price FROM transactions t JOIN stocks s ON s.id = t.stock_id
+    SELECT t.id, t.price, t.total_eur FROM transactions t JOIN stocks s ON s.id = t.stock_id
     WHERE s.isin = ? AND substr(t.date, 1, 10) = ? AND t.quantity = ? AND t.transaction_id LIKE 'saxo:%'
   `).all(isin, fill.date.slice(0, 10), fill.quantity);
   const match = candidates.find((c) => !claimed.has(c.id) && Math.abs(c.price - fill.price) <= Math.max(0.0005, fill.price * 0.0005));
-  if (!match) return false;
+  if (!match) return null;
   claimed.add(match.id);
-  return true;
+  return match;
 }
 
 function storedSaxoShares(db, isin) {
@@ -271,14 +300,20 @@ async function planSaxoSync(client, { now = Date.now(), from = null } = {}) {
   const last = readJson('saxo_last_sync', null);
   const start = from || (last?.ok_at ? isoDay(Date.parse(last.ok_at) - RECENT_DAYS * 86400000) : `${HISTORY_FROM_YEAR}-01-01`);
   const transactions = await fetchTransactions(client, { from: start, to: isoDay(now) });
-  const mapped = mapTransactions(transactions);
-  if (mapped.problems.length) {
-    throw new Error(`Saxo transactions do not add up: ${mapped.problems.slice(0, 3).join('; ')}`);
-  }
 
   // Names come with DisplayAndFormat; without it the Uic is enough.
   const positions = await client.getAll('/port/v1/positions/me', { FieldGroups: 'PositionBase,DisplayAndFormat' })
     .catch((err) => (err.status === 400 ? client.getAll('/port/v1/positions/me') : Promise.reject(err)));
+  const openPositions = new Map(positions.map((p) => [String(p.PositionId), {
+    openPriceInclCosts: p.PositionBase?.OpenPriceIncludingCosts,
+    currency: p.DisplayAndFormat?.Currency || null,
+  }]));
+
+  const mapped = mapTransactions(transactions, { openPositions });
+  if (mapped.problems.length) {
+    throw new Error(`Saxo transactions do not add up: ${mapped.problems.slice(0, 3).join('; ')}`);
+  }
+
   const held = new Map();
   for (const p of positions) {
     const base = p.PositionBase || {};
@@ -295,7 +330,17 @@ async function planSaxoSync(client, { now = Date.now(), from = null } = {}) {
   const isinOf = await resolveIsins(client, instruments);
 
   const claimed = new Set();
-  const fresh = mapped.fills.filter((f) => !knownFill(db, claimed, f, isinOf(f.instrument)));
+  const fresh = [];
+  // A fill stored the day it was made carries estimated costs: once Saxo
+  // has booked it, its amounts take their place.
+  const corrections = [];
+  for (const f of mapped.fills) {
+    const stored = knownFill(db, claimed, f, isinOf(f.instrument));
+    if (!stored) fresh.push(f);
+    else if (!f.estimated && Math.abs((stored.total_eur ?? 0) - f.total) > 0.005) {
+      corrections.push({ id: stored.id, value: f.value, total: f.total, fees: f.fees });
+    }
+  }
 
   // Shares per fund: stored + new + waiting must be what Saxo holds.
   const expected = new Map();
@@ -345,6 +390,7 @@ async function planSaxoSync(client, { now = Date.now(), from = null } = {}) {
 
   return {
     rows,
+    corrections,
     cash: mapped.cash,
     skipped: mapped.skipped,
     waiting: mapped.waiting,
@@ -373,6 +419,8 @@ async function syncSaxo(client, { importBatch, addCash, fetchPrices = async () =
   try {
     const plan = await planSaxoSync(client, { now });
     const imported = await importBatch(plan.rows, 'saxo');
+    const fix = getDb().prepare('UPDATE transactions SET value_eur = ?, total_eur = ?, fees_eur = ? WHERE id = ?');
+    getDb().transaction(() => plan.corrections.forEach((c) => fix.run(c.value, c.total, c.fees, c.id)))();
     const newMovements = addCash(plan.cash);
     let prices = 0;
     if (imported.newTransactions && imported.stockIdsToFetch?.length) prices = await fetchPrices(imported.stockIdsToFetch);
@@ -383,6 +431,7 @@ async function syncSaxo(client, { importBatch, addCash, fetchPrices = async () =
       movements: newMovements,
       skipped: plan.skipped.length,
       waiting: plan.waiting.length,
+      corrected: plan.corrections.length,
       label: imported.newTransactions ? label(plan.rows) : null,
       error: null,
     };
@@ -399,7 +448,7 @@ function syncMessage(result) {
   if (result.added) parts.push(`${result.added} new Saxo ${result.added === 1 ? 'trade' : 'trades'}`);
   if (result.movements) parts.push(`${result.movements} ${result.movements === 1 ? 'deposit' : 'deposits and withdrawals'}`);
   let message = parts.length ? `Added ${parts.join(' and ')}` : 'Saxo is up to date';
-  if (result.waiting) message += ` · ${result.waiting} from today follow${result.waiting === 1 ? 's' : ''} tomorrow`;
+  if (result.waiting) message += ` · ${result.waiting} not booked yet, next sync`;
   return message;
 }
 
