@@ -3284,7 +3284,8 @@ html.dark .dialog {
 
   /* History: each year is a section of its own, the first one too (set off
      from "Your buys" and the header above it). */
-  .history-year {
+  .history-year,
+  .history-year + .history-year {
     border-top: 0.6rem solid var(--background);
     box-shadow: inset 0 1px 0 var(--border);
   }
