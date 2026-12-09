@@ -88,6 +88,7 @@
       const resp = await fetch('/api/refresh-live-prices', { method: 'POST' });
       const result = await resp.json();
       if (result.success) {
+        state.livePricesAt = Date.now();
         await Promise.all([
           loadPortfolioSummary(),
           loadPortfolioValuationChart(),

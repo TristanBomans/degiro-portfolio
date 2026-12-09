@@ -335,6 +335,4 @@
 
     openFromHash();
     await refreshLivePrices(false);
-    if (state.livePricesInterval) clearInterval(state.livePricesInterval);
-    state.livePricesInterval = setInterval(() => refreshLivePrices(false), 60 * 60 * 1000);
   }

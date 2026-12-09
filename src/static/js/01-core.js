@@ -50,7 +50,7 @@
     chartRangeOffset: 0,
     exchangeRates: { EUR: 1, USD: null, SEK: null, GBP: null },
     uploadInProgress: false,
-    livePricesInterval: null,
+    livePricesAt: 0,
     hasData: false,
     serverWasOffline: false,
     initialized: false,

@@ -169,12 +169,25 @@
   // is not the server being down.
   const SERVER_CHECK_MS = 60 * 1000;
 
+  // Live prices: on opening (initialize), then again once they are this old
+  // while the app is on screen or when it comes back to the front.
+  const LIVE_PRICES_MAX_AGE_MS = 15 * 60 * 1000;
+
+  function refreshStalePrices() {
+    if (!state.initialized || document.hidden) return;
+    if (Date.now() - (state.livePricesAt || 0) >= LIVE_PRICES_MAX_AGE_MS) refreshLivePrices(false);
+  }
+
   function startServerChecks() {
     setInterval(() => {
-      if (!document.hidden) checkServerStatus();
+      if (document.hidden) return;
+      checkServerStatus();
+      refreshStalePrices();
     }, SERVER_CHECK_MS);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkServerStatus();
+      if (document.hidden) return;
+      checkServerStatus();
+      refreshStalePrices();
     });
     window.addEventListener('online', () => checkServerStatus());
   }
