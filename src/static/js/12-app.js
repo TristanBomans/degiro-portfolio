@@ -284,6 +284,8 @@
     renderHoldingChangeMode();
     renderLotRangeButtons();
     startServerChecks();
+    // The charts draw their labels once Inter is in, not in a fallback face.
+    document.fonts?.ready?.then(() => applyThemeToChart());
     restoreLastView();
     window.addEventListener('hashchange', openFromHash);
 

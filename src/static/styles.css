@@ -1,5 +1,26 @@
 /* T3 Code design language — tokens mirrored from pingdotgg/t3code apps/web/src/index.css */
 
+/* Inter, as T3 Code ships it (@fontsource-variable/inter, SIL OFL: fonts/Inter-OFL.txt).
+   Apple devices keep their own system face, which comes first in --font-sans;
+   everywhere else (Android, Windows, Linux) the app reads in Inter. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/static/fonts/inter-latin-ext-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/static/fonts/inter-latin-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --app-scrollbar-width: 6px;
   --app-scrollbar-thumb: rgb(217 217 217);
@@ -20,7 +41,7 @@
   --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-smooth: cubic-bezier(0.4, 0, 0.2, 1);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
   --color-zinc-25: oklch(99.2% 0 0);
@@ -2794,7 +2815,7 @@ html.dark .dialog {
   }
 
   #view-settings .settings-row strong {
-    font-size: 0.875rem;
+    font-size: 1rem;
   }
 }
 
@@ -2981,7 +3002,7 @@ html.dark .dialog {
   }
 
   body {
-    font-size: 12px;
+    font-size: 14px;
   }
 
   /* clip, not hidden: hidden would turn .app into a scroll container and
@@ -3092,7 +3113,7 @@ html.dark .dialog {
   .mobile-tab span {
     max-width: 100%;
     overflow: hidden;
-    font-size: 0.56rem;
+    font-size: 0.6875rem;
     font-weight: 550;
     letter-spacing: -0.015em;
     line-height: 1;
@@ -3259,7 +3280,7 @@ html.dark .dialog {
   #add-holding-btn {
     height: 1.7rem;
     padding: 0 0.6rem;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     flex-shrink: 0;
   }
 
@@ -3270,7 +3291,7 @@ html.dark .dialog {
   }
 
   .panel-kicker {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .panel-body {
@@ -3283,7 +3304,7 @@ html.dark .dialog {
   }
 
   .summary-label {
-    font-size: 0.5625rem;
+    font-size: 0.6875rem;
   }
 
   .summary-value {
@@ -3294,7 +3315,7 @@ html.dark .dialog {
   .summary-change {
     gap: 0.3rem;
     margin-top: 0.15rem;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .summary-secondary {
@@ -3317,7 +3338,7 @@ html.dark .dialog {
 
   .summary-item-label {
     gap: 0.35rem;
-    font-size: 0.5625rem;
+    font-size: 0.6875rem;
   }
 
   .summary-item-label .legend-swatch {
@@ -3325,16 +3346,16 @@ html.dark .dialog {
   }
 
   .summary-item-value {
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
   }
 
   .summary-item-delta {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .summary-note {
     margin-top: 0.5rem;
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   #tt-header-display .summary {
@@ -3365,7 +3386,7 @@ html.dark .dialog {
   .position-avatar {
     width: 1.75rem;
     height: 1.75rem;
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .with-avatar {
@@ -3373,7 +3394,7 @@ html.dark .dialog {
   }
 
   .holding-name {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
@@ -3381,13 +3402,13 @@ html.dark .dialog {
   }
 
   .broker-name {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     line-height: 1.25;
     white-space: normal;
   }
 
   .holding-meta {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3405,21 +3426,21 @@ html.dark .dialog {
   }
 
   .broker-meta {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
     white-space: normal;
   }
 
   .holding-value .value-main {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
   }
 
   .holding-value .holding-change {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .holdings-group {
     padding: 0.85rem 0 0.3rem;
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .holdings-head + .holdings-group {
@@ -3445,17 +3466,17 @@ html.dark .dialog {
 
   .broker-right .broker-value {
     width: 100%;
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
   }
 
   .broker-right .broker-change {
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .broker-right .btn {
     margin-left: auto;
     height: 1.6rem;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   #view-portfolio .panel-body {
@@ -3520,7 +3541,7 @@ html.dark .dialog {
 
   #view-portfolio .period-label {
     min-width: 0;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   #view-portfolio .period-label span {
@@ -3544,7 +3565,7 @@ html.dark .dialog {
   .seg button {
     height: 1.45rem;
     padding: 0 0.4rem;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .seg-compact button {
@@ -3638,7 +3659,7 @@ html.dark .dialog {
   }
 
   .position-stat dd {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
   }
 
   .holdings-head,
@@ -3661,7 +3682,7 @@ html.dark .dialog {
 
   .portfolio-note {
     padding: 0.6rem 0.75rem 0.75rem;
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .panel-lot-detail {
@@ -3670,7 +3691,7 @@ html.dark .dialog {
   }
 
   .perf-lot-meta {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .perf-lots {
@@ -3679,7 +3700,7 @@ html.dark .dialog {
 
   .perf-lot-now {
     padding: 0.45rem 0 0.35rem 0.4rem;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .perf-lot {
@@ -3694,11 +3715,11 @@ html.dark .dialog {
 
   .perf-lot-date,
   .perf-lot-pct {
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .perf-lot-gain {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
   }
 
   .lot-detail-stats {
@@ -3710,7 +3731,7 @@ html.dark .dialog {
   }
 
   .lot-stat-value {
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
   }
 
   .history-row {
@@ -3725,7 +3746,7 @@ html.dark .dialog {
 
   .history-sub,
   .history-added {
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 
   .history-sub {
@@ -4481,11 +4502,11 @@ html.dark .dialog {
   }
 
   .legend-stat-value {
-    font-size: 0.875rem;
+    font-size: 1rem;
   }
 
   .legend-stat-sub {
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
   }
 }
 

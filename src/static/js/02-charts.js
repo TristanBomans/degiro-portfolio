@@ -1,3 +1,10 @@
+  // Axis labels in the app's own face (--font-sans: Inter, or Apple's system
+  // font), a size under the text around the chart.
+  function chartFont() {
+    const family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'sans-serif';
+    return `${window.matchMedia('(max-width: 860px)').matches ? 11 : 11.5}px ${family}`;
+  }
+
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
@@ -458,7 +465,7 @@
       ctx.strokeStyle = colors.grid;
       ctx.lineWidth = 1;
       ctx.fillStyle = colors.text;
-      ctx.font = `${window.matchMedia('(max-width: 860px)').matches ? 10 : 11}px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`;
+      ctx.font = chartFont();
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       const yTicks = this.niceTicks(range.min, range.max);
@@ -835,7 +842,7 @@
       ctx.strokeStyle = colors.grid;
       ctx.lineWidth = 1;
       ctx.fillStyle = colors.text;
-      ctx.font = `${window.matchMedia('(max-width: 860px)').matches ? 10 : 11}px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`;
+      ctx.font = chartFont();
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       const yTicks = this.niceTicks(range.min, range.max);
