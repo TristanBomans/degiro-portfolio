@@ -372,23 +372,70 @@ function marketTimestamp(regularMarketTime) {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+function liveQuoteFrom(quote) {
+  if (!quote) return null;
+  return {
+    price: quote.regularMarketPrice,
+    change: quote.regularMarketChange,
+    change_percent: quote.regularMarketChangePercent,
+    open: quote.regularMarketOpen,
+    high: quote.regularMarketDayHigh,
+    low: quote.regularMarketDayLow,
+    volume: quote.regularMarketVolume,
+    timestamp: marketTimestamp(quote.regularMarketTime),
+    currency: quote.currency,
+  };
+}
+
+// Quotes fetched in the last half minute are used again, for every account:
+// two refreshes in a row, or two people holding the same fund, ask Yahoo once.
+const QUOTE_CACHE_MS = 30 * 1000;
+const quoteCache = new Map();
+// One batch is one request, so it waits only a second after the previous
+// batch rather than the 5 seconds history downloads keep between them.
+const MIN_BATCH_INTERVAL = 1000;
+let lastBatchTime = 0;
+
+// Every ticker in one request, instead of one request (and one 5-second
+// wait) per holding. Returns { ticker: quote | null }. If Yahoo refuses the
+// batch, e.g. over one bad symbol, it asks for them one by one.
+async function fetchLiveQuotes(tickers) {
+  const unique = [...new Set(tickers.filter(Boolean))];
+  const quotes = {};
+  const now = Date.now();
+  const missing = [];
+  for (const ticker of unique) {
+    const hit = quoteCache.get(ticker);
+    if (hit && now - hit.at < QUOTE_CACHE_MS) quotes[ticker] = hit.quote;
+    else missing.push(ticker);
+  }
+  if (!missing.length) return quotes;
+
+  const wait = lastBatchTime + MIN_BATCH_INTERVAL - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastBatchTime = Date.now();
+  let fetched = null;
+  try {
+    const yf = await getYahoo();
+    const result = await yf.quote(missing, { return: 'object' });
+    fetched = Object.fromEntries(missing.map((ticker) => [ticker, liveQuoteFrom(result?.[ticker])]));
+  } catch (err) {
+    console.error(`Batch quote failed (${missing.join(', ')}), fetching one by one:`, err.message);
+    fetched = {};
+    for (const ticker of missing) fetched[ticker] = await fetchLiveQuote(ticker);
+  }
+  for (const [ticker, quote] of Object.entries(fetched)) {
+    quotes[ticker] = quote;
+    if (quote) quoteCache.set(ticker, { quote, at: Date.now() });
+  }
+  return quotes;
+}
+
 async function fetchLiveQuote(ticker) {
   await rateLimitWait();
   try {
     const yf = await getYahoo();
-    const quote = await yf.quote(ticker);
-    if (!quote) return null;
-    return {
-      price: quote.regularMarketPrice,
-      change: quote.regularMarketChange,
-      change_percent: quote.regularMarketChangePercent,
-      open: quote.regularMarketOpen,
-      high: quote.regularMarketDayHigh,
-      low: quote.regularMarketDayLow,
-      volume: quote.regularMarketVolume,
-      timestamp: marketTimestamp(quote.regularMarketTime),
-      currency: quote.currency,
-    };
+    return liveQuoteFrom(await yf.quote(ticker));
   } catch (err) {
     console.error(`Error fetching quote for ${ticker}:`, err.message);
     return null;
@@ -400,6 +447,7 @@ module.exports = {
   fetchManualHoldingPrices,
   fetchIndexPrices,
   fetchLiveQuote,
+  fetchLiveQuotes,
   persistManualLivePriceSnapshot,
   rateLimitWait,
 };

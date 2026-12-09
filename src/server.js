@@ -11,11 +11,11 @@ const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
 const { config, col } = require('./config');
-const { getDb, initDb, setRequireContext, runWithDb } = require('./database');
+const { getDb, initDb, setRequireContext, runWithDb, currentDbFile } = require('./database');
 const { openAccounts } = require('./accounts');
 const { createAccountGate, createNetworkCheck } = require('./auth');
 const { resolveTickerFromIsin } = require('./tickerResolver');
-const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuote, persistManualLivePriceSnapshot } = require('./priceFetcher');
+const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
 const { createSaxoClient } = require('./saxoApi');
 const { syncSaxo, syncMessage } = require('./saxoSync');
@@ -768,6 +768,7 @@ async function collectAndPersistLiveQuotes() {
 
   const quotes = [];
   const errors = [];
+  const live = await fetchLiveQuotes([...holdings, ...manualHoldings].map((h) => h.yahoo_ticker));
 
   for (const stock of holdings) {
     if (!stock.yahoo_ticker) {
@@ -775,7 +776,7 @@ async function collectAndPersistLiveQuotes() {
       continue;
     }
 
-    const quote = await fetchLiveQuote(stock.yahoo_ticker);
+    const quote = live[stock.yahoo_ticker];
     if (!quote) {
       errors.push(`No quote for ${stock.name}`);
       continue;
@@ -805,7 +806,7 @@ async function collectAndPersistLiveQuotes() {
       continue;
     }
 
-    const quote = await fetchLiveQuote(manual.yahoo_ticker);
+    const quote = live[manual.yahoo_ticker];
     if (!quote) {
       errors.push(`No quote for ${manual.display_name}`);
       continue;
@@ -830,6 +831,22 @@ async function collectAndPersistLiveQuotes() {
   }
 
   return { quotes, errors };
+}
+
+// One backfill at a time per database; a refresh while one runs joins it.
+const runningBackfills = new Map();
+
+function startBackgroundBackfill() {
+  const key = currentDbFile() || 'default';
+  if (runningBackfills.has(key)) return { started: false, running: true };
+  const job = backfillHistoricalPricesIfNeeded()
+    .then((result) => {
+      if (result.performed) console.log(`[Backfill] ${result.rows_added} daily prices for ${result.stocks_updated} stocks${result.errors.length ? ` (${result.errors.length} errors)` : ''}`);
+    })
+    .catch((err) => console.error('[Backfill] Failed:', err.message))
+    .finally(() => runningBackfills.delete(key));
+  runningBackfills.set(key, job);
+  return { started: true };
 }
 
 async function backfillHistoricalPricesIfNeeded() {
@@ -1886,6 +1903,18 @@ function computeValuationHistory(includeManual) {
     invested: t.quantity > 0 ? Math.abs(t.total_eur) : -Math.abs(t.total_eur),
   }));
 
+  // The days run in order, so each price series keeps a cursor that only
+  // moves forward: the last price on or before the day, without scanning
+  // the whole series again for every day.
+  const cursors = new Map();
+  const latestPriceOn = (prices, day) => {
+    if (!prices?.length) return null;
+    let i = cursors.get(prices) ?? -1;
+    while (i + 1 < prices.length && (prices[i + 1].date || '').slice(0, 10) <= day) i++;
+    cursors.set(prices, i);
+    return i >= 0 && prices[i].close != null ? prices[i] : null;
+  };
+
   const dates = [];
   const investedSeries = [];
   const openCostSeries = [];
@@ -1922,20 +1951,9 @@ function computeValuationHistory(includeManual) {
     // DEGIRO value
     for (const [sid, holdings] of Object.entries(runningHoldings)) {
       if (holdings <= 0) continue;
-      const prices = priceByStock[sid] || [];
-      let priceClose = null;
-      let priceCurrency = null;
-      for (let i = prices.length - 1; i >= 0; i--) {
-        const priceDay = (prices[i].date || '').split('T')[0];
-        if (priceDay <= priceDate) {
-          priceClose = prices[i].close;
-          priceCurrency = prices[i].currency;
-          break;
-        }
-      }
-      if (priceClose == null) continue;
-
-      totalValueEur += holdings * priceClose * stockPriceToEur(sid, priceCurrency, priceDate);
+      const price = latestPriceOn(priceByStock[sid], priceDate);
+      if (!price) continue;
+      totalValueEur += holdings * price.close * stockPriceToEur(sid, price.currency, priceDate);
     }
 
     // Manual holdings value and invested
@@ -1944,23 +1962,13 @@ function computeValuationHistory(includeManual) {
       if (!m.purchase_date || m.purchase_date > priceDate) continue;
       manualInvested += m.cost_basis_eur;
 
-      const prices = manualPricesByHolding[m.id] || [];
-      let priceClose = null;
-      let priceCurrency = null;
-      for (let i = prices.length - 1; i >= 0; i--) {
-        const priceDay = (prices[i].date || '').split('T')[0];
-        if (priceDay <= priceDate) {
-          priceClose = prices[i].close;
-          priceCurrency = prices[i].currency;
-          break;
-        }
-      }
-      if (priceClose == null) continue;
+      const price = latestPriceOn(manualPricesByHolding[m.id], priceDate);
+      if (!price) continue;
 
-      const rate = priceCurrency && priceCurrency !== 'EUR'
-        ? getRateOnDate(priceCurrency, priceDate, globalRates, historicalRates)
+      const rate = price.currency && price.currency !== 'EUR'
+        ? getRateOnDate(price.currency, priceDate, globalRates, historicalRates)
         : 1.0;
-      totalValueEur += m.quantity * priceClose * rate;
+      totalValueEur += m.quantity * price.close * rate;
     }
 
     dates.push(priceDate);
@@ -2395,16 +2403,17 @@ app.post('/api/imports/:id/undo', (req, res) => {
 // ─── Refresh live prices ─────────────────────────────────────────────
 app.post('/api/refresh-live-prices', async (_req, res) => {
   try {
-    const backfill = await backfillHistoricalPricesIfNeeded();
     const { quotes, errors } = await collectAndPersistLiveQuotes();
-
-    const combinedErrors = [...(backfill.errors || []), ...errors];
+    // Missing daily closes (after a weekend, or days without opening the
+    // app) take a request and 5 seconds per holding: fetched after the
+    // answer, so the live prices do not wait for them.
+    const backfill = startBackgroundBackfill();
 
     res.json({
       success: true,
       quotes,
       count: quotes.length,
-      errors: combinedErrors,
+      errors,
       backfill,
       timestamp: new Date().toISOString(), provider: 'yahoo',
     });
