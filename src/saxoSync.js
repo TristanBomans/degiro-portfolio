@@ -137,7 +137,11 @@ function mapTransactions(transactions, { openPositions = new Map() } = {}) {
         const cost = Math.abs(Number(tx.TotalCost) || 0) * (weights[n] / weightSum);
         const eur = instrument.currency === 'EUR';
         // Costs make a buy dearer and a sale smaller: gross is net plus costs.
-        const value = eur ? round2(-quantity * price) : round2(total + cost);
+        // Saxo's TradedValue is the gross as booked (43 × 11.525 → -495.58,
+        // where the product rounds to -495.57).
+        const traded = Math.abs(Number(t.TradedValue));
+        const gross = Number.isFinite(traded) && traded > 0 ? -Math.sign(quantity) * traded : -quantity * price;
+        const value = eur ? round2(gross) : round2(total + cost);
         fills.push({
           tradeId: String(t.TradeId || tx.TradeId),
           date: brusselsTime(t.TradeExecutionTime) || `${day}T00:00:00`,

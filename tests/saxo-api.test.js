@@ -243,6 +243,13 @@ test('booked rows with both balances at 0 are not checked (Saxo leaves them empt
   assert.equal(mapped.cash.length, 1);
 });
 
+test('a booked EUR buy takes its gross from TradedValue, so the costs match Saxo to the cent', () => {
+  const trade = buy('2026-12-09', 'T1', 43, 11.525, -498.17, 0, { TotalCost: -2.59 });
+  trade.Trades[0].TradedValue = -495.58;
+  const [fill] = mapTransactions([trade]).fills;
+  assert.deepEqual([fill.value, fill.total, fill.fees], [-495.58, -498.17, -2.59]);
+});
+
 test('a sync adds new trades and deposits once, and finds the ISIN through a fund already held', async () => {
   await freshDb('sync')(async () => {
     initDb();
