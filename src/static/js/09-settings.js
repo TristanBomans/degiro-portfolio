@@ -137,6 +137,9 @@
       sx = { dot: 'live', word: 'live', pill: 'Live', meta: at ? `Synced ${freshness(at)}` : 'Connected' };
     } else if (saxo?.lost) {
       sx = { dot: 'warn', word: 'reconnect', pill: 'Reconnect', meta: `Session ended ${freshness(saxo.lost.at)}` };
+    } else if (held('Saxo')) {
+      // Saxo positions from an uploaded PDF report: kept up to date by hand.
+      sx = { dot: 'manual', word: 'PDF', pill: 'PDF', meta: 'PDF report · not linked' };
     } else {
       sx = { dot: 'off', word: 'off', pill: 'Off', meta: saxo && !saxo.configured ? 'Not set up on this server' : 'Not connected' };
     }
