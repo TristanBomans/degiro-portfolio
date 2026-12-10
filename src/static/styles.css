@@ -2113,18 +2113,6 @@ body.performance-overlay-open {
   padding: 0 1rem 0.4rem;
 }
 
-.portfolio-note {
-  padding: 0.7rem 1rem 0.85rem;
-  border-top: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  text-align: center;
-}
-
-.portfolio-note:empty {
-  display: none;
-}
-
 /* ─── Position sheet ────────────────────────────────────────────────── */
 
 .position-sheet-header {
@@ -3699,11 +3687,6 @@ html.dark .dialog {
 
   .sold-list {
     padding: 0 0.75rem 0.3rem;
-  }
-
-  .portfolio-note {
-    padding: 0.6rem 0.75rem 0.75rem;
-    font-size: 0.75rem;
   }
 
   .panel-lot-detail {

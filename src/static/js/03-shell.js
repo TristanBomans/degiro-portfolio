@@ -334,7 +334,6 @@
   function renderSummary(summary) {
     if (!summary) return;
     renderGraphHeader();
-    renderPortfolioNote();
     if (positionsSource() === 'performance') renderPositions();
   }
 

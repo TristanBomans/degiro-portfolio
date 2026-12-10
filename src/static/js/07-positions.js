@@ -182,10 +182,7 @@
     const win = graphWindow();
     const source = positionsSource(win);
     const data = source === 'snapshot' ? state.timeTravelData : null;
-    if (source === 'snapshot' && !data) {
-      renderPortfolioNote();
-      return;
-    }
+    if (source === 'snapshot' && !data) return;
     const lens = isLatestSelection(win) ? LIST_LENS[state.selectedChartRange] : horizonLabel(win);
     // The period the figures cover, small above the title like the other
     // sections' kickers: "Today", "Past week", "March 2026".
@@ -243,7 +240,6 @@
     state.soldRows = soldForSource(source, data);
     state.soldLens = lens;
     renderSoldPositions();
-    renderPortfolioNote();
   }
 
   function renderSoldPositions() {
@@ -287,10 +283,3 @@
     return (h.lots || []).reduce((latest, lot) => (lot.sell_date && lot.sell_date > latest ? lot.sell_date : latest), '');
   }
 
-  function renderPortfolioNote() {
-    const summary = state.latestPortfolioSummary;
-    $('portfolio-note').textContent = [
-      priceFreshnessLabel(),
-      summary?.other_brokers_count > 0 ? `Includes ${summary.other_brokers_count} other-broker position${summary.other_brokers_count === 1 ? '' : 's'}` : '',
-    ].filter(Boolean).join(' · ');
-  }

@@ -316,18 +316,6 @@
     return new Date(`${latest.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
   }
 
-  function priceFreshnessLabel(latest = latestPriceMoment()) {
-    if (!latest) return '';
-    if (latest.ms == null) return `Prices ${formatDay(latest.day)}`;
-    const at = new Date(latest.ms);
-    const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    const sameDay = at.toDateString() === new Date().toDateString();
-    const ageDays = (Date.now() - latest.ms) / 86400000;
-    if (sameDay) return `Prices ${time}`;
-    if (ageDays < 6) return `Prices ${at.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
-    return `Prices ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`;
-  }
-
   function holdingDayChangeEur(stock, valueEur) {
     if (valueEur == null || stock.price_change_pct == null) return null;
     return valueEur - valueEur / (1 + stock.price_change_pct / 100);
