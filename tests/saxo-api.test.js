@@ -232,6 +232,17 @@ test('a transaction that does not move the balance as it says is a problem', () 
   assert.match(mapTransactions([tx]).problems[0], /500 \+ -498\.16 is not 10/);
 });
 
+test('booked rows with both balances at 0 are not checked (Saxo leaves them empty)', () => {
+  // As Saxo returned them on 10 Dec 2026 for the day before.
+  const zero = { Before: { Balance: 0 }, After: { Balance: 0 } };
+  const dep = { ...deposit('2026-12-09', 500, 0), Cash: zero };
+  const trade = { ...buy('2026-12-09', 'T1', 43, 11.525, -498.17, 0), Cash: zero };
+  const mapped = mapTransactions([dep, trade]);
+  assert.deepEqual(mapped.problems, []);
+  assert.equal(mapped.fills.length, 1);
+  assert.equal(mapped.cash.length, 1);
+});
+
 test('a sync adds new trades and deposits once, and finds the ISIN through a fund already held', async () => {
   await freshDb('sync')(async () => {
     initDb();

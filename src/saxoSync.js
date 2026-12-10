@@ -81,9 +81,12 @@ function mapTransactions(transactions, { openPositions = new Map() } = {}) {
     const booked = Number(tx.BookedAmount);
     const day = String(tx.Date || tx.ValueDate || '').slice(0, 10);
 
+    // Saxo leaves Before and After at 0 on some booked rows (a deposit of
+    // 500 reads 0 → 0): both zero means "not given", not a balance.
     const before = tx.Cash?.Before?.Balance;
     const after = tx.Cash?.After?.Balance;
-    if (before != null && after != null && Number.isFinite(booked) && Math.abs(before + booked - after) > 0.011) {
+    const given = before != null && after != null && !(before === 0 && after === 0);
+    if (given && Number.isFinite(booked) && Math.abs(before + booked - after) > 0.011) {
       problems.push(`${day} ${tx.TransactionTypeDisplay || type}: ${before} + ${booked} is not ${after}`);
     }
 
