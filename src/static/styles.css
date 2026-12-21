@@ -1785,7 +1785,7 @@ body.performance-overlay-open {
 }
 
 .performance-sheet {
-  width: min(46rem, 100%);
+  width: min(58rem, 100%);
   margin: 0 auto;
   outline: none;
   contain: inline-size;
@@ -2435,7 +2435,7 @@ body.performance-overlay-open {
 }
 
 .dialog {
-  width: min(28rem, 100%);
+  width: min(36rem, 100%);
   max-height: calc(100dvh - 2rem);
   overflow: auto;
   padding: 1rem;
@@ -2448,11 +2448,11 @@ body.performance-overlay-open {
 }
 
 .dialog-settings {
-  width: min(34rem, 100%);
+  width: min(42rem, 100%);
 }
 
 .dialog-scan {
-  width: min(40rem, 100%);
+  width: min(48rem, 100%);
 }
 
 /* Sheets with a fixed head: the title and close button stay put, only the
@@ -4020,7 +4020,7 @@ html.dark .dialog {
 }
 
 .dialog-tax {
-  width: min(30rem, 100%);
+  width: min(44rem, 100%);
 }
 
 .dialog-tax .settings-section,
@@ -5395,7 +5395,7 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
 }
 
 .dialog-year {
-  width: min(36rem, 100%);
+  width: min(46rem, 100%);
 }
 
 .year-switch {
@@ -5990,3 +5990,16 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
 
 .text-size-ends span:first-child { font-size: 11px; }
 .text-size-ends span:last-child { font-size: 18px; }
+
+
+/* ─── Mobile: tax and year sheets stay full-width bottom sheets ─────── */
+/* Their desktop width rules sit further down this file than the main
+   mobile block, so on mobile they would override its width: 100%
+   (equal specificity, later rule wins). This block comes after them and
+   restores the full-width bottom sheet. */
+@media (max-width: 860px) {
+  .dialog-tax,
+  .dialog-year {
+    width: 100%;
+  }
+}
