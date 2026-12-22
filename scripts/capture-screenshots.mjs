@@ -17,6 +17,21 @@ function json(res, body, status = 200) {
   res.status(status).json(body);
 }
 
+const gmailStatus = {
+  success: true,
+  connected: true,
+  email: 'alex@example.com',
+  host: 'imap.gmail.com',
+  port: 993,
+  secure: true,
+  lastScan: '2026-09-01T18:22:11.000Z',
+};
+
+// The positions on a day, or over the days a span names (day:from).
+const snapshotOn = (date) => ({ ...fixture.snapshot, date: date || fixture.snapshot.date });
+const snapshotsFor = (spans) => Object.fromEntries(String(spans || '').split(',').filter(Boolean)
+  .map((span) => [span, snapshotOn(span.split(':')[0])]));
+
 function startMockServer() {
   const app = express();
   app.use(express.json());
@@ -37,9 +52,21 @@ function startMockServer() {
   app.get('/api/portfolio-valuation-history', (_req, res) => json(res, fixture.history));
   app.get('/api/performance', (_req, res) => json(res, fixture.performance));
   app.get('/api/time-travel/range', (_req, res) => json(res, fixture.range));
-  app.get('/api/time-travel', (req, res) => json(res, {
-    ...fixture.snapshot,
-    date: req.query.date || fixture.snapshot.date,
+  app.get('/api/time-travel/batch', (req, res) => json(res, { snapshots: snapshotsFor(req.query.spans) }));
+  app.get('/api/time-travel', (req, res) => json(res, snapshotOn(req.query.date)));
+  // What the app opens with: the answers above under their own addresses.
+  app.get('/api/bootstrap', (req, res) => json(res, {
+    version: 'demo',
+    other_brokers: true,
+    parts: {
+      '/api/exchange-rates': fixture.rates,
+      '/api/portfolio-valuation-history': fixture.history,
+      '/api/holdings': fixture.holdings,
+      '/api/manual-holdings': fixture.manuals,
+      '/api/performance': fixture.performance,
+      '/api/gmail/status': gmailStatus,
+    },
+    snapshots: snapshotsFor(req.query.spans),
   }));
   app.get('/api/manual-holdings', (_req, res) => json(res, fixture.manuals));
   app.get('/api/stock/:id/position-chart', (req, res) => {
@@ -48,15 +75,7 @@ function startMockServer() {
   app.get('/api/manual-holdings/:id/position-chart', (req, res) => {
     json(res, fixture.positionCharts[`m-${req.params.id}`] || { dates: [], values: [], costs: [] });
   });
-  app.get('/api/gmail/status', (_req, res) => json(res, {
-    success: true,
-    connected: true,
-    email: 'alex@example.com',
-    host: 'imap.gmail.com',
-    port: 993,
-    secure: true,
-    lastScan: '2026-09-01T18:22:11.000Z',
-  }));
+  app.get('/api/gmail/status', (_req, res) => json(res, gmailStatus));
   app.post('/api/gmail/scan', (_req, res) => json(res, {
     success: true,
     token: 'demo-token',
@@ -96,15 +115,11 @@ async function waitReady(page) {
   await sleep(250);
 }
 
-// Phones navigate through the tab bar and its More sheet, wider screens
-// through the sidebar.
+// Phones navigate through the tab bar, wider screens through the sidebar.
 async function openView(page, name) {
   const tab = page.locator(`.mobile-tab[data-view="${name}"]`);
   if (await tab.isVisible()) {
     await tab.click();
-  } else if (await page.locator('#mobile-more-btn').isVisible()) {
-    await page.locator('#mobile-more-btn').click();
-    await page.locator(`.mobile-more-item[data-view="${name}"]`).click();
   } else {
     if (await page.locator('#menu-btn').isVisible()) {
       await page.locator('#menu-btn').click();
@@ -115,17 +130,20 @@ async function openView(page, name) {
   await sleep(350);
 }
 
-async function openScan(page) {
-  if (await page.locator('#mobile-more-btn').isVisible()) {
-    await page.locator('#mobile-more-btn').click();
-    await page.locator('#mobile-scan-btn').click();
-  } else {
-    if (await page.locator('#menu-btn').isVisible()) {
-      await page.locator('#menu-btn').click();
-      await sleep(200);
-    }
-    await page.locator('#sidebar-scan-btn').click();
+// Settings opens on its list, or on the page that was open before.
+async function openSettingsPage(page, name) {
+  await openView(page, 'settings');
+  if (await page.locator('#topbar-back').isVisible()) {
+    await page.locator('#topbar-back').click();
+    await sleep(350);
   }
+  await page.locator(`[data-settings-open="${name}"]`).click();
+  await sleep(350);
+}
+
+async function openScan(page) {
+  await openSettingsPage(page, 'degiro');
+  await page.locator('#gmail-scan-btn').click();
   await page.waitForSelector('#scan-overlay.show .dialog-scan', { timeout: 15000 });
   await sleep(200);
 }
@@ -143,7 +161,7 @@ async function capture(page, prefix) {
   await shot(page, `${prefix}-portfolio`);
 
   await page.locator(`#positions-list [data-perf-key="${fixture.featuredKey}"]`).click();
-  await page.waitForSelector('#performance-overlay.show.is-ready');
+  await page.waitForSelector('#performance-overlay.show');
   await sleep(600);
   await shot(page, `${prefix}-position`);
   await page.keyboard.press('Escape');
@@ -153,7 +171,7 @@ async function capture(page, prefix) {
   await sleep(250);
   await shot(page, `${prefix}-history`);
 
-  await openView(page, 'brokers');
+  await openSettingsPage(page, 'brokers');
   await sleep(250);
   await shot(page, `${prefix}-brokers`);
 
