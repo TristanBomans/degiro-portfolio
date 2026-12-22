@@ -5997,3 +5997,70 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
     width: 100%;
   }
 }
+
+/* ─── Desktop: dialogs grow with the screen ─────────────────────────── */
+@media screen and (min-width: 861px) {
+  .performance-sheet { width: min(100%, clamp(58rem, 72vw, 130rem)); }
+  .dialog { width: min(100%, clamp(36rem, 32vw, 52rem)); }
+  .dialog-scan { width: min(100%, clamp(48rem, 46vw, 80rem)); }
+  .dialog-tax { width: min(100%, clamp(44rem, 42vw, 76rem)); }
+  :is(#flows-overlay, #buys-overlay) .dialog { width: min(100%, clamp(44rem, 60vw, 104rem)); }
+  .dialog-year { width: min(100%, clamp(46rem, 66vw, 116rem)); }
+}
+
+/* Wide enough for two columns: the position on the left, its purchases
+   beside it. They scroll on their own, as tall as the left side. */
+@media screen and (min-width: 1200px) {
+  .performance-overlay .panel-lot-detail > .panel-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(22rem, 30%, 36rem);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 1.75rem;
+  }
+
+  .performance-overlay .panel-body > * { grid-column: 1; min-width: 0; }
+
+  .performance-overlay .panel-body > #position-lots {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    height: 0;
+    min-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .performance-overlay .position-lots-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: 0;
+    background: var(--card);
+  }
+
+  .performance-overlay .lot-chart-wrap { height: clamp(300px, 46dvh, 640px); }
+}
+
+/* The long lists fill that width with two columns, read left to right. */
+@media screen and (min-width: 1400px) {
+  :is(#flows-body, #buys-body, #year-body) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: 1.25rem;
+  }
+
+  :is(#flows-body, #buys-body, #year-body) > :not(.settings-section, .year-bridge, .plan-hist-year) { grid-column: 1 / -1; }
+  #year-body > .year-switch { justify-self: start; }
+  #buys-body { row-gap: 1rem; }
+  #buys-body > .plan-hist-year { margin-top: 0; }
+  #year-body > .year-bridge { margin-top: 2.4rem; }
+
+  /* A form with short fields: two next to each other. */
+  #manual-overlay .dialog {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+  }
+
+  #manual-overlay .dialog > :is(h3, .dialog-actions) { grid-column: 1 / -1; }
+}
