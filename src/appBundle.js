@@ -32,7 +32,7 @@ function joinParts(parts) {
 }
 
 function buildAppBundle() {
-  return `(() => {\n${joinParts(appParts())}\n  // Starts after sign-in (static/auth.js); at once without accounts.\n  (window.portfolioAuthReady || Promise.resolve()).then(initialize);\n})();\n`;
+  return `(() => {\n${joinParts(appParts())}\n  initialize();\n})();\n`;
 }
 
 let cached = null;

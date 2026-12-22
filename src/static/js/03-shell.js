@@ -88,58 +88,53 @@
   }
 
   function applyThemeToChart() {
+    chartStyleMemo = null;
     valuationChart.draw();
     lotChart.draw();
   }
 
+  function activeView() {
+    return document.querySelector('.view.active')?.id?.replace(/^view-/, '');
+  }
+
   function setView(name, { drill = false } = {}) {
-    const current = document.querySelector('.view.active')?.id?.replace(/^view-/, '');
+    const current = activeView();
     if (!VIEW_META[name]) return;
     // Any other way out of a drill-down puts Portfolio back as it was.
-    if (state.drill && !drill) leaveDrill();
+    const leftDrill = state.drill && !drill ? leaveDrill() : null;
     // Leaving Settings, or tapping its tab again, goes back to its first page.
     if (state.settingsPage && (name !== 'settings' || current === 'settings')) closeSettingsPage({ animate: current === name });
     if (current === name) {
       setSidebarOpen(false);
       return;
     }
-    const direction = drill || VIEW_ORDER.indexOf(name) >= VIEW_ORDER.indexOf(current) ? 'forward' : 'back';
     // A drill-down stays inside the tab it came from.
     const navName = drill ? state.drill.from : name;
     rememberView(navName);
-    const activateView = () => {
-      document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.view === navName);
-      });
-      document.querySelectorAll('.mobile-tab[data-view]').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.view === navName);
-      });
-      document.querySelectorAll('.view').forEach((view) => {
-        view.classList.toggle('active', view.id === `view-${name}`);
-      });
-      const meta = VIEW_META[name];
-      $('view-title').textContent = meta.title;
-      $('view-subtitle').textContent = meta.subtitle;
-    };
-
-    const mobileMotion = window.matchMedia('(max-width: 860px)').matches
-      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    activateView();
+    renderPage(name);
+    document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === navName);
+    });
+    document.querySelectorAll('.view').forEach((view) => {
+      view.classList.toggle('active', view.id === `view-${name}`);
+    });
+    setText($('view-title'), VIEW_META[name].title);
+    setText($('view-subtitle'), VIEW_META[name].subtitle);
     // Another page starts at its top, not where the last one was scrolled.
-    window.scrollTo({ top: 0 });
-    const activeView = $(`view-${name}`);
-    if (mobileMotion) {
-      const enterClass = direction === 'forward' ? 'view-enter-forward' : 'view-enter-back';
-      activeView.classList.add(enterClass);
-      activeView.addEventListener('animationend', () => activeView.classList.remove(enterClass), { once: true });
-    }
+    scrollToTop();
+    // Tabs switch at once, like a phone's own. Going deeper (a month from
+    // History) and coming back fades over.
+    if (drill || leftDrill) fadeIn($(`view-${name}`));
     setSidebarOpen(false);
     if (name === 'settings') onSettingsShown();
-    if (name === 'portfolio') {
-      requestAnimationFrame(() => valuationChart.draw());
-    }
-    if (name === 'plan') loadPlan();
-    requestAnimationFrame(updateCompactHeader);
+    freshenUp();
+    updateCompactHeader();
+  }
+
+  function fadeIn(page) {
+    if (!isCompactView() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    page.classList.add('view-enter');
+    page.addEventListener('animationend', () => page.classList.remove('view-enter'), { once: true });
   }
 
   // Once the big value scrolls under the top bar, the bar takes over a compact
@@ -151,30 +146,44 @@
     updateCompactHeader();
   }
 
+  // How far the page is scrolled, as the last scroll event said: asking the
+  // page itself makes the browser lay it out first.
+  let pageScroll = 0;
+  let compactHeaderFrame = 0;
+
+  function scrollToTop() {
+    if (!pageScroll) return;
+    window.scrollTo({ top: 0 });
+    pageScroll = 0;
+  }
+
+  // Once per frame, however often it is asked for.
   function updateCompactHeader() {
+    compactHeaderFrame ||= requestAnimationFrame(() => {
+      compactHeaderFrame = 0;
+      placeCompactHeader();
+    });
+  }
+
+  function placeCompactHeader() {
     const topbar = document.querySelector('.topbar');
     const view = document.querySelector('.view.active');
     const name = view?.id?.replace(/^view-/, '');
     const info = compactHeaders[name];
-    const valueEl = view?.querySelector('.summary-value');
-    const rect = valueEl?.getBoundingClientRect();
-    const compact = Boolean(info && rect?.height && rect.bottom < topbar.getBoundingClientRect().bottom);
+    const rect = info && pageScroll > 0 ? view.querySelector('.summary-value')?.getBoundingClientRect() : null;
+    const compact = Boolean(rect?.height && rect.bottom < topbar.getBoundingClientRect().bottom);
     if (compact) {
       const whole = `${info.signed && info.value < 0 ? '-' : ''}${formatEur(info.value).replace(/\.\d+$/, '')}`;
-      $('topbar-compact').innerHTML = `<span class="topbar-compact-value">${whole}</span>${info.change?.pct != null
+      setHtml($('topbar-compact'), `<span class="topbar-compact-value">${whole}</span>${info.change?.pct != null
         ? `<span class="topbar-compact-change ${numberClass(info.change.eur)}">${formatPct(info.change.pct)}${info.change.horizon && !(state.drill && name === 'portfolio') ? ` <em>${escapeHtml(info.change.horizon)}</em>` : ''}</span>`
-        : ''}`;
+        : ''}`);
     }
     topbar.classList.toggle('is-compact', compact);
   }
 
-  let compactHeaderFrame = 0;
   window.addEventListener('scroll', () => {
-    if (compactHeaderFrame) return;
-    compactHeaderFrame = requestAnimationFrame(() => {
-      compactHeaderFrame = 0;
-      updateCompactHeader();
-    });
+    pageScroll = window.scrollY;
+    updateCompactHeader();
   }, { passive: true });
 
   function setConnectionStatus(online) {
@@ -204,15 +213,12 @@
     } catch { /* nothing saved */ }
   }
 
-  // The script was asked for as app.js?v=<hash>; the server names the hash
-  // it serves now, so a different one means a deploy.
-  const APP_BUILD = (() => {
-    try {
-      return new URL(document.currentScript?.src || '', window.location.href).searchParams.get('v');
-    } catch {
-      return null;
-    }
-  })();
+  // Written into the page; the server names the one it serves now, so a
+  // different one means a deploy.
+  const APP_BUILD = document.querySelector('meta[name="portfolio-build"]')?.content || null;
+
+  // The page and its files as the service worker keeps them.
+  const SHELL_CACHE = 'portfolio-shell';
 
   // Checks the server once a minute while the app is on screen, and at once
   // when it comes back to the front or the network returns. Never while it
@@ -236,11 +242,34 @@
       refreshStalePrices();
     }, SERVER_CHECK_MS);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) return;
+      if (document.hidden) {
+        keepSnapshots();
+        return;
+      }
       checkServerStatus();
       refreshStalePrices();
+      freshenUp();
     });
     window.addEventListener('online', () => checkServerStatus());
+  }
+
+  // Only a new version on the server reloads the page; the tab comes back
+  // with it. Never under your hands: with a sheet open or while typing the
+  // next check tries again. Once per version, whatever a cache in between
+  // still serves.
+  function openNewVersion(build) {
+    if (!build || !APP_BUILD || build === APP_BUILD) return false;
+    const typing = document.activeElement?.matches?.('input:not([type="checkbox"]), textarea, select');
+    if (typing || state.perfOverlayOpen || state.uploadInProgress || document.querySelector('.overlay.show')) return false;
+    try {
+      if (sessionStorage.getItem('degiro-reloaded-for') === build) return false;
+      sessionStorage.setItem('degiro-reloaded-for', build);
+    } catch {
+      return false;
+    }
+    const dropShell = window.caches ? caches.delete(SHELL_CACHE).catch(() => {}) : Promise.resolve();
+    dropShell.then(() => window.location.reload());
+    return true;
   }
 
   async function checkServerStatus() {
@@ -257,11 +286,7 @@
         return false;
       }
       const { build } = await resp.json().catch(() => ({}));
-      // Only a new version reloads the page; the tab comes back with it.
-      if (build && APP_BUILD && build !== APP_BUILD) {
-        window.location.reload();
-        return true;
-      }
+      if (openNewVersion(build)) return true;
       if (state.serverWasOffline) {
         state.serverWasOffline = false;
         // Never got its data: start over. Otherwise fetch what may have changed.
@@ -276,82 +301,6 @@
     }
   }
 
-  async function fetchServerConfig() {
-    try {
-      const resp = await fetch('/api/config');
-      state.serverConfig = await resp.json();
-    } catch {
-      state.serverConfig = { include_other_brokers_default: true };
-    }
-  }
-
-  function initIncludeOtherBrokers() {
-    const saved = localStorage.getItem('includeOtherBrokers');
-    if (saved !== null) state.includeOtherBrokers = saved === 'true';
-    else if (state.serverConfig) state.includeOtherBrokers = !!state.serverConfig.include_other_brokers_default;
-    $('include-other-brokers').checked = state.includeOtherBrokers;
-  }
-
-  async function loadUserPreferences() {
-    try {
-      const resp = await fetch('/api/user-preferences');
-      const data = await resp.json();
-      if (data?.summary_cards) {
-        state.summaryCardVisibility = { ...state.summaryCardVisibility, ...data.summary_cards };
-      }
-    } catch (err) {
-      console.error('Failed to load preferences', err);
-    }
-  }
-
-  async function saveUserPreferences(updates) {
-    state.summaryCardVisibility = { ...state.summaryCardVisibility, ...updates };
-    try {
-      await fetch('/api/user-preferences', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary_cards: state.summaryCardVisibility }),
-      });
-      await loadPortfolioSummary();
-    } catch (err) {
-      console.error('Failed to save preferences', err);
-    }
-  }
-
-  async function fetchExchangeRates() {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      const data = await fetchJson('/api/exchange-rates', { signal: controller.signal });
-      clearTimeout(timeout);
-      if (data?.rates) state.exchangeRates = { ...state.exchangeRates, ...data.rates };
-    } catch (err) {
-      console.error('Failed to load exchange rates', err);
-    }
-  }
-
-  // The summary feeds the header's day change and the note under the list.
-  function renderSummary(summary) {
-    if (!summary) return;
-    renderGraphHeader();
-    if (positionsSource() === 'performance') renderPositions();
-  }
-
-  async function loadPortfolioSummary({ fromCache = false } = {}) {
-    try {
-      const url = `/api/portfolio-summary${otherBrokersQueryParam()}`;
-      const summary = fromCache ? readCache(url) : await fetchJson(url);
-      if (!summary) return null;
-      state.latestPortfolioSummary = summary;
-      renderSummary(summary);
-      return summary;
-    } catch (err) {
-      console.error('Failed to load summary', err);
-      await checkServerStatus();
-      return null;
-    }
-  }
-
   function renderHoldingChangeMode() {
     // Every %/€ switch follows the one preference.
     document.querySelectorAll('.change-mode').forEach((seg) => {
@@ -362,26 +311,4 @@
       });
       syncSegIndicator(seg);
     });
-  }
-
-  async function loadHoldings({ fromCache = false } = {}) {
-    try {
-      const url = `/api/holdings${otherBrokersQueryParam()}`;
-      let data;
-      if (fromCache) {
-        data = readCache(url);
-        const rates = readCache('/api/exchange-rates');
-        if (rates?.rates) state.exchangeRates = { ...state.exchangeRates, ...rates.rates };
-        if (!data) return;
-      } else {
-        [, data] = await Promise.all([fetchExchangeRates(), fetchJson(url)]);
-      }
-      state.holdings = data.holdings || [];
-      renderGraphHeader();
-      renderPositions();
-      renderBrokers();
-    } catch (err) {
-      console.error('Failed to load holdings', err);
-      await checkServerStatus();
-    }
   }

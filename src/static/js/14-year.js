@@ -16,36 +16,48 @@
     if (!history?.years.length) return;
     const years = history.years.map((y) => y.year);
     const pick = years.includes(year) ? year : years[years.length - 1];
-    state.yearReview = { year: pick, trades: null, holdings: null, books: null, error: false };
+    state.yearReview = yearReviewFromHere(pick)
+      || { year: pick, trades: null, holdings: null, books: null, error: false };
     renderYearReview();
     openOverlay('year-overlay');
     loadYearReview(pick);
   }
 
+  // Its trades, the positions at the close, and the books as they stood on
+  // 31 Dec: every sale with its FIFO pieces and the lots still open. Those
+  // from the year of the 31 Dec 2025 photo on.
+  function yearReviewUrls(year) {
+    const span = yearReviewHistory()?.years.find((y) => y.year === year);
+    if (!span) return null;
+    const taxStart = state.capitalGains ? Number(state.capitalGains.rules.start.slice(0, 4)) : null;
+    return [
+      `/api/year-review/${year}`,
+      `/api/time-travel${brokersQuery({ date: span.end.date, ...(span.start.date ? { from: span.start.date } : {}) })}`,
+      ...(taxStart != null && year >= taxStart - 1 ? [`/api/capital-gains?until=${year}-12-31`] : []),
+    ];
+  }
+
+  function yearReviewFromHere(year) {
+    const urls = yearReviewUrls(year);
+    if (!urls?.every(answerHere)) return null;
+    const [trades, snapshot, books] = urls.map(answerHere);
+    return {
+      year,
+      trades: trades.success ? trades : null,
+      holdings: mergeRows(rowsFromSnapshot(snapshot)).sort((a, b) => (b.value || 0) - (a.value || 0)),
+      books: books?.sales ? books : null,
+      error: false,
+    };
+  }
+
   async function loadYearReview(year) {
     const token = ++yearReviewToken;
-    const span = yearReviewHistory()?.years.find((y) => y.year === year);
-    if (!span) return;
-    const params = new URLSearchParams({ date: span.end.date, includeOtherBrokers: state.includeOtherBrokers ? '1' : '0' });
-    if (span.start.date) params.set('from', span.start.date);
-    // The books as they stood on 31 Dec: every sale with its FIFO pieces and
-    // the lots still open. From the year of the 31 Dec 2025 photo on.
-    const taxStart = state.capitalGains ? Number(state.capitalGains.rules.start.slice(0, 4)) : null;
-    const wantBooks = taxStart != null && year >= taxStart - 1;
+    const urls = yearReviewUrls(year);
+    if (!urls || urls.every(isCurrent)) return;
     try {
-      const [trades, snapshot, books] = await Promise.all([
-        fetch(`/api/year-review/${year}`).then((r) => r.json()),
-        fetch(`/api/time-travel?${params}`).then((r) => r.json()),
-        wantBooks ? fetch(`/api/capital-gains?until=${year}-12-31`).then((r) => r.json()) : null,
-      ]);
+      await Promise.all(urls.map(ask));
       if (token !== yearReviewToken) return;
-      state.yearReview = {
-        year,
-        trades: trades.success ? trades : null,
-        holdings: mergeRows(rowsFromSnapshot(snapshot)).sort((a, b) => (b.value || 0) - (a.value || 0)),
-        books: books?.sales ? books : null,
-        error: false,
-      };
+      state.yearReview = yearReviewFromHere(year);
     } catch (err) {
       if (token !== yearReviewToken) return;
       console.error('Failed to load the year overview', err);
@@ -63,7 +75,7 @@
   }
 
   function yearDateRange(span) {
-    const fmt = (date) => new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const fmt = (date) => formatDayAs(date, { day: 'numeric', month: 'short' }, 'en-GB');
     const first = span.start.date ? `${span.year}-01-01` : null;
     return `${first ? fmt(first) : 'From the first buy'} – ${fmt(span.end.date)}`;
   }
@@ -92,8 +104,8 @@
       ${yearSalesHtml(span.year, review)}
       ${yearLotsHtml(span, review)}
       ${yearChecklistHtml(span.year)}
-      <p class="settings-hint year-foot">Made ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} from your DEGIRO transactions${state.includeOtherBrokers ? ' and other brokers' : ''}. Market result leaves money added out.</p>`;
-    requestAnimationFrame(() => syncSegIndicator(document.querySelector('#year-body .year-switch')));
+      <p class="settings-hint year-foot">Made ${formatDate(new Date(), { day: 'numeric', month: 'long', year: 'numeric' }, 'en-GB')} from your DEGIRO transactions${state.includeOtherBrokers ? ' and other brokers' : ''}. Market result leaves money added out.</p>`;
+    syncSegIndicator(document.querySelector('#year-body .year-switch'));
   }
 
   function yearHeroHtml(span) {
@@ -105,7 +117,7 @@
         <span class="year-hero-change ${numberClass(span.gain)}">${formatSignedEur(span.gain)}${pct} from the market</span>
       </section>
       <div class="settings-group year-bridge">
-        ${yearRow(span.start.date ? 'Start of the year' : 'Start', formatEur(span.start.value), { note: span.start.date ? `Close of ${new Date(`${span.start.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : '' })}
+        ${yearRow(span.start.date ? 'Start of the year' : 'Start', formatEur(span.start.value), { note: span.start.date ? `Close of ${formatDayAs(span.start.date, { day: 'numeric', month: 'short', year: 'numeric' }, 'en-GB')}` : '' })}
         ${yearRow(span.flow >= 0 ? 'Money added' : 'Money taken out', `${span.flow >= 0 ? '+' : '−'}${formatEur(Math.abs(span.flow))}`, { note: 'Buys minus what sales paid out' })}
         ${yearRow('Market result', formatSignedEur(span.gain), { valueCls: numberClass(span.gain), note: span.pct != null ? `${formatPct(span.pct)} on the money at work` : '' })}
         ${yearRow(span.partial ? 'Now' : 'End of the year', formatEur(span.end.value), { cls: 'is-total' })}
@@ -182,7 +194,7 @@
   }
 
   function yearHoldingsHtml(span, review) {
-    const kicker = `<div class="settings-kicker">${span.partial ? 'Positions now' : `Positions on ${new Date(`${span.end.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`}</div>`;
+    const kicker = `<div class="settings-kicker">${span.partial ? 'Positions now' : `Positions on ${formatDayAs(span.end.date, { day: 'numeric', month: 'short' }, 'en-GB')}`}</div>`;
     if (review.error) return '';
     if (!review.holdings) return `<section class="settings-section">${kicker}<div class="settings-group year-loading" aria-busy="true"><span></span><span></span></div></section>`;
     if (!review.holdings.length) return '';
@@ -232,7 +244,7 @@
 
   function perShareEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
-    return `€${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+    return `€${formatNumber(Number(value), 2, 4)}`;
   }
 
   function yearSales(review, year) {
@@ -426,7 +438,7 @@
       if (!pick) return;
       const year = Number(pick.dataset.yearReviewYear);
       if (year === state.yearReview?.year) return;
-      state.yearReview = { year, trades: null, holdings: null, books: null, error: false };
+      state.yearReview = yearReviewFromHere(year) || { year, trades: null, holdings: null, books: null, error: false };
       renderYearReview();
       const body = $('year-body').closest('.dialog-body');
       if (body) body.scrollTop = 0;

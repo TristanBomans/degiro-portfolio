@@ -29,8 +29,11 @@
     return key === 'MAX' ? 'All' : key;
   }
 
+  const DAY_MS = 86400000;
+
   function isTradingDay(date) {
-    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    // 1 January 1970 was a Thursday.
+    const weekday = (Math.floor(Date.parse(date) / DAY_MS) + 4) % 7;
     return weekday !== 0 && weekday !== 6;
   }
 
@@ -92,7 +95,7 @@
       return {
         start: first,
         end: offset === 0 ? lastDate : monthEnd,
-        label: new Date(`${first}T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        label: formatDayAs(first, { month: 'long', year: 'numeric' }),
         calendar: true,
         shiftable: true,
       };
@@ -129,26 +132,46 @@
   }
 
   // Segmented controls draw one indicator that glides to the active button.
+  // Where that button is takes a measurement, so all that ask for it are
+  // placed together, once, right before the next frame is drawn.
   const observedSegs = new WeakSet();
+  const movedSegs = new Set();
 
   function syncSegIndicator(seg) {
     if (!seg) return;
     if (!observedSegs.has(seg)) {
       observedSegs.add(seg);
-      new ResizeObserver(() => syncSegIndicator(seg)).observe(seg);
+      // Tells its size as soon as it has one, and again when that changes.
+      new ResizeObserver(() => placeSegIndicators([seg])).observe(seg);
     }
-    const active = seg.querySelector('button.active');
-    if (!active) {
-      // Nothing selected (a month opened from History): no indicator.
-      seg.classList.remove('has-indicator', 'is-ready');
-      return;
+    if (!movedSegs.size) {
+      requestAnimationFrame(() => {
+        const segs = [...movedSegs];
+        movedSegs.clear();
+        placeSegIndicators(segs);
+      });
     }
-    if (!active.offsetWidth) return;
-    const first = !seg.classList.contains('has-indicator');
-    seg.classList.add('has-indicator');
-    seg.style.setProperty('--seg-x', `${active.offsetLeft}px`);
-    seg.style.setProperty('--seg-w', `${active.offsetWidth}px`);
-    if (first) requestAnimationFrame(() => seg.classList.add('is-ready'));
+    movedSegs.add(seg);
+  }
+
+  function placeSegIndicators(segs) {
+    const places = segs.map((seg) => {
+      const active = seg.querySelector('button.active');
+      return { seg, active, x: active?.offsetLeft, width: active?.offsetWidth };
+    });
+    for (const { seg, active, x, width } of places) {
+      if (!active) {
+        // Nothing selected (a month opened from History): no indicator.
+        seg.classList.remove('has-indicator', 'is-ready');
+        continue;
+      }
+      if (!width) continue;
+      const first = !seg.classList.contains('has-indicator');
+      seg.classList.add('has-indicator');
+      seg.style.setProperty('--seg-x', `${x}px`);
+      seg.style.setProperty('--seg-w', `${width}px`);
+      if (first) requestAnimationFrame(() => seg.classList.add('is-ready'));
+    }
   }
 
   // 3Y and 5Y appear once the history reaches that far back.
@@ -163,10 +186,7 @@
   function renderChartRangeButtons() {
     const ranges = portfolioRanges();
     if (!ranges.includes(state.selectedChartRange) && state.selectedChartRange !== 'MONTH') state.selectedChartRange = 'MAX';
-    $('chart-range-selector').innerHTML = ranges.map((key) => `
-      <button type="button" class="${key === state.selectedChartRange ? 'active' : ''}" data-range="${key}" aria-pressed="${key === state.selectedChartRange}">${rangeLabel(key)}</button>
-    `).join('');
-    syncSegIndicator($('chart-range-selector'));
+    renderRangeButtons($('chart-range-selector'), ranges, state.selectedChartRange);
   }
 
   function renderLotRangeButtons() {
@@ -174,11 +194,17 @@
     if (!ranges.includes(state.selectedPerfRange)) {
       state.selectedPerfRange = ranges.includes('MAX') ? 'MAX' : (ranges.includes('YTD') ? 'YTD' : ranges[0]);
     }
-    const el = $('lot-range-selector');
-    if (!el) return;
-    el.innerHTML = ranges.map((key) => `
-      <button type="button" class="${key === state.selectedPerfRange ? 'active' : ''}" data-range="${key}">${rangeLabel(key)}</button>
-    `).join('');
+    renderRangeButtons($('lot-range-selector'), ranges, state.selectedPerfRange);
+  }
+
+  // The buttons stay; only which one is active moves.
+  function renderRangeButtons(el, ranges, selected) {
+    setHtml(el, ranges.map((key) => `<button type="button" data-range="${key}">${rangeLabel(key)}</button>`).join(''));
+    for (const btn of el.children) {
+      const active = btn.dataset.range === selected;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     syncSegIndicator(el);
   }
 

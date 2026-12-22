@@ -1,9 +1,9 @@
   function formatPortfolioMonth(date) {
-    return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatDayAs(date, { month: 'short', year: 'numeric' });
   }
 
   function monthName(monthKey, style = 'long') {
-    return new Date(`${monthKey}-01T00:00:00`).toLocaleDateString('en-US', { month: style });
+    return formatDayAs(`${monthKey}-01`, { month: style });
   }
 
   // Gain excludes money moved in or out: a month where €1,000 is invested
@@ -57,7 +57,7 @@
     const list = $('history-list');
     if (!list) return;
     if (!data?.dates?.length) {
-      list.innerHTML = '<div class="muted-empty">No history yet.</div>';
+      setHtml(list, '<div class="muted-empty">No history yet.</div>');
       return;
     }
     const history = buildHistory(data);
@@ -66,7 +66,7 @@
     if (!state.historyOpen) state.historyOpen = new Set();
     const metric = (p) => (state.holdingChangeMode === 'eur' ? p.gain : (p.pct ?? 0));
 
-    list.innerHTML = history.years.slice().reverse().map((year) => {
+    setHtml(list, history.years.slice().reverse().map((year) => {
       const months = history.months.filter((m) => m.year === year.year);
       const open = state.historyOpen.has(year.year);
       const scale = Math.max(...months.map((m) => Math.abs(metric(m))), 1e-9);
@@ -112,7 +112,7 @@
             </div>
           </div>` : ''}
         </section>`;
-    }).join('');
+    }).join(''));
   }
 
   // A month or year in History opens Portfolio on that period as a step
@@ -135,22 +135,35 @@
     document.querySelector('.topbar').classList.add('has-back');
     setView('portfolio', { drill: true });
     setGraphWindow(rangeKey, Math.min(0, offset), { remember: false });
-    window.scrollTo({ top: 0 });
+    scrollToTop();
   }
 
-  function openHistoryMonth(monthKey) {
-    const dates = graphDates();
-    if (!dates.length) return;
-    const latest = dates[dates.length - 1];
-    const offset = (Number(monthKey.slice(0, 4)) - Number(latest.slice(0, 4))) * 12
+  // How many months (or years) before the latest one.
+  function monthOffset(monthKey, latest = graphDates().at(-1)) {
+    return (Number(monthKey.slice(0, 4)) - Number(latest.slice(0, 4))) * 12
       + (Number(monthKey.slice(5, 7)) - Number(latest.slice(5, 7)));
-    drillIntoPortfolio('MONTH', offset);
+  }
+
+  const yearOffset = (year) => year - Number(graphDates().at(-1).slice(0, 4));
+
+  function openHistoryMonth(monthKey) {
+    if (graphDates().length) drillIntoPortfolio('MONTH', monthOffset(monthKey));
   }
 
   function openHistoryYear(year) {
-    const dates = graphDates();
-    if (!dates.length) return;
-    drillIntoPortfolio('YTD', year - Number(dates[dates.length - 1].slice(0, 4)));
+    if (graphDates().length) drillIntoPortfolio('YTD', yearOffset(year));
+  }
+
+  // The finger is down on a period: its positions are on their way before it
+  // lifts.
+  function prefetchHistoryPeriod(target) {
+    if (!graphDates().length) return;
+    const month = target.closest('[data-history-month], [data-history-flows]');
+    const year = target.closest('[data-history-open-year]');
+    const review = target.closest('[data-open-year-review]');
+    if (review) prefetch(yearReviewUrls(Number(review.dataset.openYearReview)) || []);
+    else if (month) prefetchSpans([windowSpan('MONTH', monthOffset(month.dataset.historyMonth || month.dataset.historyFlows))]);
+    else if (year) prefetchSpans([windowSpan('YTD', yearOffset(Number(year.dataset.historyOpenYear)))]);
   }
 
   // Undo the drill-down: Portfolio gets its range back, the top bar its title.
@@ -201,6 +214,7 @@
     };
     const view = $('view-history');
     view.addEventListener('click', activate);
+    view.addEventListener('pointerdown', (e) => prefetchHistoryPeriod(e.target), { passive: true });
     view.addEventListener('keydown', (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.history-row.is-clickable')) {
         e.preventDefault();

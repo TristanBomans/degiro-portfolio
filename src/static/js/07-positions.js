@@ -5,7 +5,16 @@
     return upper.charAt(0) + upper.slice(1).toLowerCase();
   }
 
+  // Every list and sheet writes the same few names, so each is worked out once.
+  const positionTitles = new Map();
+
   function positionTitle(name) {
+    let title = positionTitles.get(name);
+    if (title === undefined) positionTitles.set(name, title = shortName(name));
+    return title;
+  }
+
+  function shortName(name) {
     const text = String(name || '').trim();
     let title = ISSUER_MARKS.some(([pattern]) => pattern.test(text)) ? text.replace(ISSUER_PREFIX, '') : text;
     title = title.replace(SHARE_CLASS, '');
@@ -186,7 +195,7 @@
     const lens = isLatestSelection(win) ? LIST_LENS[state.selectedChartRange] : horizonLabel(win);
     // The period the figures cover, small above the title like the other
     // sections' kickers: "Today", "Past week", "March 2026".
-    $('positions-lens').textContent = lens ? lens.charAt(0).toUpperCase() + lens.slice(1) : '';
+    setText($('positions-lens'), lens ? lens.charAt(0).toUpperCase() + lens.slice(1) : '');
 
     const raw = source === 'holdings' ? rowsFromHoldings()
       : source === 'performance' ? rowsFromPerformance()
@@ -199,9 +208,9 @@
     state.positionRows = new Map(rows.map((r) => [r.key, r]));
 
     if (!rows.length) {
-      list.innerHTML = '<div class="muted-empty">No positions on this date.</div>';
+      setHtml(list, '<div class="muted-empty">No positions on this date.</div>');
     } else {
-      list.innerHTML = `
+      setHtml(list, `
         <div class="holdings-list">
           <div class="holdings-head">
             <span>Position</span>
@@ -234,7 +243,7 @@
                 ${CHEVRON_SVG}
               </div>`;
           }).join('')}
-        </div>`;
+        </div>`);
     }
 
     state.soldRows = soldForSource(source, data);
@@ -247,12 +256,12 @@
     if (!container) return;
     const sold = state.soldRows || [];
     if (!sold.length) {
-      container.innerHTML = '';
+      setHtml(container, '');
       return;
     }
     const total = sold.reduce((sum, r) => sum + (r.eur || 0), 0);
     const open = state.soldExpanded;
-    container.innerHTML = `
+    setHtml(container, `
       <button class="sold-toggle${open ? ' is-open' : ''}" type="button" data-sold-toggle aria-expanded="${open}">
         <span>Sold <span class="sold-toggle-lens">· ${escapeHtml(state.soldLens || '')}</span></span>
         <span class="sold-toggle-meta">
@@ -276,7 +285,7 @@
             <span class="holding-change ${numberClass(r.eur)}">${changeText(r.eur, r.pct)}</span>
           </div>
           ${CHEVRON_SVG}
-        </div>`).join('')}</div>` : ''}`;
+        </div>`).join('')}</div>` : ''}`);
   }
 
   function lastSellDate(h) {

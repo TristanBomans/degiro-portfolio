@@ -188,14 +188,14 @@
   function formatShortEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
     const amount = Math.abs(value);
-    if (amount < 1000) return `€${Math.round(amount).toLocaleString('en-US')}`;
+    if (amount < 1000) return `€${formatNumber(Math.round(amount), 0)}`;
     const [divisor, suffix] = amount >= 1e6 ? [1e6, 'M'] : [1e3, 'k'];
-    return `€${(amount / divisor).toLocaleString('en-US', { maximumFractionDigits: 1 })}${suffix}`;
+    return `€${formatNumber(amount / divisor, 0, 1)}${suffix}`;
   }
 
   function formatBasis(piece) {
     const perShare = piece.qty ? piece.basis_eur / piece.qty : 0;
-    return `€${perShare.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+    return `€${formatNumber(perShare, 2, 4)}`;
   }
 
   function taxPieceRow(piece, _index, pieces) {
@@ -407,7 +407,7 @@
     void target.offsetWidth;
     target.classList.add(back ? 'step-in-back' : 'step-in-forward');
     if (!pick) {
-      requestAnimationFrame(() => syncSegIndicator($('tax-sim-mode')));
+      syncSegIndicator($('tax-sim-mode'));
       updateTaxSim();
     }
   }
@@ -535,19 +535,6 @@
     writeStored(TAX_SIMS_KEY, state.taxSims);
   }
 
-  async function loadCapitalGains({ fromCache = false } = {}) {
-    try {
-      const url = '/api/capital-gains';
-      const data = fromCache ? readCache(url) : await fetchJson(url);
-      if (!data?.rules) return;
-      state.capitalGains = data;
-      renderTax();
-      if (state.perfOverlayOpen) renderPositionSheet();
-    } catch (err) {
-      console.error('Failed to load capital gains', err);
-    }
-  }
-
   const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
 
   function bindTaxEvents() {
@@ -643,7 +630,7 @@
         state.taxSims = [];
         saveTaxSims();
         updateTaxResults();
-      }, 200);
+      }, 100);
     });
     $('tax-plan').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tax-sim-remove]');
@@ -653,7 +640,7 @@
         state.taxSims.splice(Number(btn.dataset.taxSimRemove), 1);
         saveTaxSims();
         updateTaxResults();
-      }, 200);
+      }, 100);
     });
     $('tax-adjust').addEventListener('input', () => {
       const all = readStored(TAX_ADJUST_KEY, {});

@@ -6,8 +6,6 @@
     settings: { title: 'Settings', subtitle: 'Import, display, mailbox and data' },
   };
 
-  const VIEW_ORDER = ['portfolio', 'history', 'plan', 'tax', 'settings'];
-
   const state = {
     holdings: [],
     saxo: null,
@@ -25,13 +23,6 @@
       ? localStorage.getItem('portfolioRange')
       : '1D',
     chartAutoScale: true,
-    summaryCardVisibility: {
-      current_value: true,
-      net_invested: true,
-      deposits: true,
-      current_profit_loss: true,
-      total_profit_loss: true,
-    },
     performanceHoldings: [],
     soldExpanded: false,
     selectedLotId: null,
@@ -42,10 +33,7 @@
     perfOverlayHistoryEntry: false,
     perfOverlayTrigger: null,
     lotChartData: null,
-    serverConfig: null,
-    latestPortfolioSummary: null,
     latestPortfolioHistoryData: null,
-    portfolioHistoryDates: [],
     selectedHistoryDate: null,
     chartRangeOffset: 0,
     exchangeRates: { EUR: 1, USD: null, SEK: null, GBP: null },
@@ -69,37 +57,90 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // Last successful responses are kept locally so the app opens on the last
-  // known numbers instantly and refreshes them once the server answers.
+  // What the server last sent is kept locally (as the text it came in), so
+  // the app opens on the last known numbers at once and refreshes them after.
   const CACHE_PREFIX = 'pm-cache:';
 
-  function readCache(url) {
+  function readCache(key) {
     try {
-      return JSON.parse(localStorage.getItem(CACHE_PREFIX + url));
+      return JSON.parse(localStorage.getItem(CACHE_PREFIX + key));
     } catch {
       return null;
     }
   }
 
-  function writeCache(url, data) {
+  function writeCache(key, text) {
+    if (window.portfolioAuth?.keepNothing) return;
     try {
-      localStorage.setItem(CACHE_PREFIX + url, JSON.stringify(data));
+      localStorage.setItem(CACHE_PREFIX + key, text);
     } catch { /* storage full or unavailable */ }
   }
 
-  function clearCache() {
-    Object.keys(localStorage).filter((key) => key.startsWith(CACHE_PREFIX)).forEach((key) => localStorage.removeItem(key));
+  function clearCache(which = () => true) {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(CACHE_PREFIX) && which(key.slice(CACHE_PREFIX.length)))
+      .forEach((key) => localStorage.removeItem(key));
   }
 
-  async function fetchJson(url, options) {
-    const resp = await fetch(url, options);
-    const data = await resp.json();
-    if (resp.ok) writeCache(url, data);
-    return data;
+  // Work nobody is waiting for: once the page has settled, one piece at a time.
+  const idle = window.requestIdleCallback
+    ? (fn) => window.requestIdleCallback(fn, { timeout: 2000 })
+    : (fn) => setTimeout(fn, 120);
+
+  // Once the next frame is on screen: what may follow a moment later.
+  const afterFrame = (fn) => requestAnimationFrame(() => setTimeout(fn));
+
+  // Writes markup only when it differs from what this wrote there before: an
+  // unchanged list keeps its elements, and costs no layout.
+  function setHtml(el, html) {
+    if (el.shownHtml === html && el.childNodes.length) return false;
+    el.shownHtml = html;
+    el.innerHTML = html;
+    return true;
   }
 
-  function otherBrokersQueryParam() {
-    return `?includeOtherBrokers=${state.includeOtherBrokers ? '1' : '0'}`;
+  function setText(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  // Building a number or date format takes far longer than using one, so each
+  // is built once.
+  const numberFormats = new Map();
+
+  function formatNumber(value, minimumFractionDigits, maximumFractionDigits = minimumFractionDigits) {
+    const key = minimumFractionDigits * 100 + maximumFractionDigits;
+    let format = numberFormats.get(key);
+    if (!format) {
+      format = new Intl.NumberFormat('en-US', { minimumFractionDigits, maximumFractionDigits });
+      numberFormats.set(key, format);
+    }
+    return format.format(value);
+  }
+
+  const dateFormats = new Map();
+
+  function formatDate(date, options, locale = 'en-US') {
+    const key = `${locale}${JSON.stringify(options)}`;
+    let format = dateFormats.get(key);
+    if (!format) {
+      format = new Intl.DateTimeFormat(locale, options);
+      dateFormats.set(key, format);
+    }
+    return format.format(date);
+  }
+
+  // A calendar day (YYYY-MM-DD) in words. The same few hundred days come back
+  // on every render, so their text is kept.
+  const dayTexts = new Map();
+
+  function formatDayAs(date, options, locale = 'en-US') {
+    const key = `${date}${locale}${options.weekday || ''}|${options.day || ''}|${options.month || ''}|${options.year || ''}`;
+    let text = dayTexts.get(key);
+    if (text === undefined) {
+      text = formatDate(new Date(`${date}T00:00:00`), options, locale);
+      dayTexts.set(key, text);
+    }
+    return text;
   }
 
   // Hidden amounts: euro figures and share counts read as dots, while
@@ -109,7 +150,7 @@
 
   function formatEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
-    return `€${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `€${formatNumber(Math.abs(value), 2)}`;
   }
 
   function formatSignedEur(value) {
@@ -130,19 +171,19 @@
     if (amount < 10000 || state.hideAmounts) return formatSignedEur(value);
     const prefix = value > 0 ? '+' : value < 0 ? '-' : '';
     const [divisor, suffix] = amount >= 1e6 ? [1e6, 'M'] : [1e3, 'k'];
-    return `${prefix}€${(amount / divisor).toLocaleString('en-US', { maximumFractionDigits: 1 })}${suffix}`;
+    return `${prefix}€${formatNumber(amount / divisor, 0, 1)}${suffix}`;
   }
 
   function formatCompactEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
     const amount = Math.round(Math.abs(Number(value) || 0) * 100) / 100;
     const minimumFractionDigits = Number.isInteger(amount) ? 0 : 2;
-    return `€${amount.toLocaleString('en-US', { minimumFractionDigits, maximumFractionDigits: 2 })}`;
+    return `€${formatNumber(amount, minimumFractionDigits, 2)}`;
   }
 
   function formatPct(value) {
     const prefix = value > 0 ? '+' : value < 0 ? '-' : '';
-    return `${prefix}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+    return `${prefix}${formatNumber(Math.abs(value), 2)}%`;
   }
 
   // One primary figure with its change, then quieter secondary metrics whose
@@ -217,7 +258,7 @@
         else el.textContent = format(amount);
       };
       const start = performance.now();
-      const duration = 650;
+      const duration = 300;
       const step = (now) => {
         if (!el.isConnected || el.dataset.tween !== tween) return;
         const t = Math.min(1, (now - start) / duration);
@@ -237,7 +278,7 @@
     renderHoldingChangeMode();
     renderGraphHeader();
     renderPositions();
-    renderHistory();
+    renderLater('history');
     if (state.perfOverlayOpen) renderPositionSheet();
   }
 
@@ -247,18 +288,15 @@
     syncHideAmountsControls();
     renderGraphHeader();
     renderPositions();
-    renderHistory();
     valuationChart.draw();
-    if (state.capitalGains) renderTax();
     if (state.perfOverlayOpen) {
       renderPositionSheet();
       lotChart.draw();
     }
     if ($('flows-overlay').classList.contains('show')) renderFlows();
     if ($('year-overlay').classList.contains('show')) renderYearReview();
-    renderPlan();
+    renderLater('history', 'plan', 'tax', 'settings');
     updateCompactHeader();
-    loadOtherBrokersPanel();
   }
 
   function syncHideAmountsControls() {
@@ -313,7 +351,7 @@
   // earlier session (weekend, before the open) name that day instead of "1d".
   function dayChangeHorizon(latest = latestPriceMoment()) {
     if (!latest || latest.day === new Date().toISOString().slice(0, 10)) return '1d';
-    return new Date(`${latest.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    return formatDate(new Date(`${latest.day}T12:00:00Z`), { weekday: 'short', timeZone: 'UTC' });
   }
 
   function holdingDayChangeEur(stock, valueEur) {
@@ -325,7 +363,7 @@
     if (n == null) return '—';
     if (state.hideAmounts) return HIDDEN_QTY;
     if (Number.isInteger(n)) return String(n);
-    return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+    return formatNumber(n, 0, 4);
   }
 
   function formatShareCount(n) {
@@ -335,13 +373,18 @@
 
   function formatDay(date) {
     if (!date) return '—';
-    return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', {
-      day: 'numeric', month: 'short', year: 'numeric',
-    });
+    return formatDayAs(date, { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
+  const dayTimes = new Map();
+
   function parseDayMs(date) {
-    return new Date(`${date}T00:00:00`).getTime();
+    let ms = dayTimes.get(date);
+    if (ms === undefined) {
+      ms = new Date(`${date}T00:00:00`).getTime();
+      dayTimes.set(date, ms);
+    }
+    return ms;
   }
 
   function xOfTime(date, dates, padLeft, plotW) {
@@ -386,7 +429,7 @@
   function formatAxisDate(date, dates) {
     const spanDays = dates?.length > 1 ? (parseDayMs(dates[dates.length - 1]) - parseDayMs(dates[0])) / 86400000 : 0;
     const options = spanDays && spanDays < 120 ? { month: 'short', day: 'numeric' } : { month: 'short', year: '2-digit' };
-    return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', options);
+    return formatDayAs(date, options);
   }
 
   function formatAxisEur(value, step) {
@@ -396,22 +439,16 @@
     const absStep = Math.abs(step) || 1;
     if (amount >= 1e6) {
       // €1M, €1.25M: a million in "k" is too wide for the axis.
-      const compact = (amount / 1e6).toLocaleString('en-US', { maximumFractionDigits: absStep >= 1e5 ? 1 : 2 });
+      const compact = formatNumber(amount / 1e6, 0, absStep >= 1e5 ? 1 : 2);
       return `${sign}€${compact}M`;
     }
     if (amount >= 1000) {
       const fractionDigits = absStep >= 1000 ? 0 : absStep >= 100 ? 1 : 2;
-      const compact = (amount / 1000).toLocaleString('en-US', {
-        minimumFractionDigits: fractionDigits,
-        maximumFractionDigits: fractionDigits,
-      });
+      const compact = formatNumber(amount / 1000, fractionDigits);
       return `${sign}€${compact}k`;
     }
     const fractionDigits = absStep >= 1 ? 0 : 2;
-    return `${sign}€${amount.toLocaleString('en-US', {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    })}`;
+    return `${sign}€${formatNumber(amount, fractionDigits)}`;
   }
 
   function numberClass(value) {
@@ -427,7 +464,7 @@
   function formatPrice(price, currency) {
     if (price == null) return '—';
     const symbol = getCurrencySymbol(currency);
-    const n = price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n = formatNumber(price, 2);
     return ['$', '€', '£', '¥', 'C$', 'A$'].includes(symbol) ? `${symbol}${n}` : `${n} ${symbol}`;
   }
 
@@ -439,11 +476,14 @@
       .replaceAll('"', '&quot;');
   }
 
+  let toastTimer = 0;
+
   function showToast(message, isSuccess) {
     const el = $('toast');
     el.textContent = message;
     el.className = `toast show ${isSuccess ? 'success' : 'error'}`;
-    setTimeout(() => el.classList.remove('show'), 4500);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 4500);
   }
 
   // The server does not say how far along it is, so the bar only shows that

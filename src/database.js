@@ -18,6 +18,8 @@ function openDb(file) {
     d = new Database(file);
     d.pragma('journal_mode = WAL');
     d.pragma('foreign_keys = ON');
+    d.pragma('cache_size = -16000');
+    d.pragma('temp_store = MEMORY');
     applySchema(d);
     handles.set(file, d);
   }
@@ -30,6 +32,17 @@ function getDb() {
   // With accounts on, there is no shared database to fall back to.
   if (requireContext) throw new Error('No account database for this request');
   return openDb(config.DB_PATH);
+}
+
+// A compiled query, kept per database: for lookups that run many times over.
+const statements = new WeakMap();
+
+function statement(d, sql) {
+  let known = statements.get(d);
+  if (!known) statements.set(d, known = new Map());
+  let compiled = known.get(sql);
+  if (!compiled) known.set(sql, compiled = d.prepare(sql));
+  return compiled;
 }
 
 function runWithDb(file, fn) {
@@ -209,6 +222,14 @@ function applySchema(d) {
     d.exec('ALTER TABLE transactions ADD COLUMN import_batch_id INTEGER');
   }
   d.exec('CREATE INDEX IF NOT EXISTS idx_transactions_import_batch ON transactions(import_batch_id)');
+
+  // "The last price of this holding on or before a day" is the question
+  // nearly every page asks: one step in these, instead of a scan.
+  d.exec(`
+    CREATE INDEX IF NOT EXISTS idx_stock_prices_stock_date ON stock_prices(stock_id, date);
+    CREATE INDEX IF NOT EXISTS idx_manual_prices_holding_date ON manual_holding_prices(manual_holding_id, date);
+    CREATE INDEX IF NOT EXISTS idx_exchange_rates_currency_date ON exchange_rates(from_currency, date);
+  `);
 }
 
-module.exports = { getDb, initDb, openDb, runWithDb, currentDbFile, setRequireContext, closeAll };
+module.exports = { getDb, initDb, openDb, statement, runWithDb, currentDbFile, setRequireContext, closeAll };

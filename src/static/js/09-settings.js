@@ -27,7 +27,7 @@
       overlay.classList.remove('show', 'is-closing');
       resetSheetSwipe(overlay.querySelector('.dialog'));
       delete overlay.dataset.closeTimer;
-    }, isCompactView() ? 290 : 190);
+    }, isCompactView() ? 150 : 100);
     overlay.dataset.closeTimer = String(timer);
   }
 
@@ -75,9 +75,9 @@
     $('topbar-back').hidden = false;
     document.querySelector('.topbar').classList.add('has-back');
     history.pushState({ ...(history.state && typeof history.state === 'object' ? history.state : {}), settingsPage: name }, '');
-    window.scrollTo({ top: 0 });
-    if (name === 'display') requestAnimationFrame(() => syncSegIndicator($('theme-mode')));
-    requestAnimationFrame(updateCompactHeader);
+    scrollToTop();
+    if (name === 'display') syncSegIndicator($('theme-mode'));
+    updateCompactHeader();
   }
 
   function closeSettingsPage({ fromHistory = false, animate = true } = {}) {
@@ -110,11 +110,11 @@
     if (!iso) return null;
     const d = new Date(iso);
     const today = new Date();
-    if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === today.toDateString()) return formatDate(d, { hour: '2-digit', minute: '2-digit' }, 'en-GB');
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
     if (d.toDateString() === yesterday.toDateString()) return 'yesterday';
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return formatDate(d, { day: 'numeric', month: 'short' }, 'en-GB');
   }
 
   // One entry per broker: dot (live, synced, manual, warn), the word on the
@@ -160,18 +160,18 @@
       const pill = $(`broker-${b.key}-pill`);
       if (!pill) continue;
       pill.className = `broker-pill is-${b.dot}`;
-      pill.innerHTML = `<i class="broker-dot is-${b.dot}"></i>${escapeHtml(b.pill)}`;
-      $(`broker-${b.key}-meta`).textContent = b.meta;
+      setHtml(pill, `<i class="broker-dot is-${b.dot}"></i>${escapeHtml(b.pill)}`);
+      setText($(`broker-${b.key}-meta`), b.meta);
     }
     renderSyncButton();
     const line = $('broker-line');
     if (!line) return;
     const shown = all.filter((b) => b.show);
     line.hidden = !state.showBrokerLine || !shown.length;
-    line.innerHTML = shown.map((b) => `
+    setHtml(line, shown.map((b) => `
       <button type="button" class="broker-chip" data-broker-open="${b.page}" title="${escapeHtml(`${b.name}: ${b.meta}`)}">
         <i class="broker-dot is-${b.dot}"></i><b>${escapeHtml(b.name)}</b>${escapeHtml(b.word)}
-      </button>`).join('');
+      </button>`).join(''));
   }
 
   function setShowBrokerLine(on) {
@@ -184,17 +184,17 @@
     try {
       const data = await (await fetch('/api/imports')).json();
       const imports = data.imports || [];
-      $('mail-imports').innerHTML = imports.length ? imports.map((batch) => `
+      setHtml($('mail-imports'), imports.length ? imports.map((batch) => `
         <div class="settings-row settings-row-static">
           <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M4 8l8 6 8-6"/></svg>
-          <span><strong title="${escapeHtml(batch.label || '')}">${escapeHtml(batch.label || 'Mail import')}</strong><small>${new Date(batch.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${batch.transaction_count} ${batch.transaction_count === 1 ? 'fill' : 'fills'}</small></span>
+          <span><strong title="${escapeHtml(batch.label || '')}">${escapeHtml(batch.label || 'Mail import')}</strong><small>${shortWhen(batch.created_at)} · ${batch.transaction_count} ${batch.transaction_count === 1 ? 'fill' : 'fills'}</small></span>
           <button class="btn btn-outline btn-tiny" type="button" data-undo-import="${batch.id}" data-count="${batch.transaction_count}">Undo</button>
         </div>`).join('') : `
         <div class="settings-row settings-row-static">
           <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
           <span><strong>No imports to undo</strong><small>Fills you add from a scan will show up here</small></span>
           <span></span>
-        </div>`;
+        </div>`);
     } catch (err) {
       console.error('Failed to load mail imports', err);
     }
@@ -251,7 +251,7 @@
       const proto = status.secure ? 'SSL/TLS' : 'STARTTLS';
       $('gmail-account-meta').textContent = `${status.host}:${status.port} · ${proto}`;
       $('gmail-scan-meta').textContent = status.lastScan
-        ? `Last scan ${new Date(status.lastScan).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+        ? `Last scan ${shortWhen(status.lastScan)}`
         : 'Not scanned yet';
       copy.textContent = 'Scans add new DEGIRO confirmation fills without replacing history.';
     } else {
@@ -263,7 +263,7 @@
   // ─── Saxo ─────────────────────────────────────────────────────────
 
   function shortWhen(iso) {
-    return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return formatDate(new Date(iso), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }, 'en-GB');
   }
 
   async function loadSaxoStatus() {
@@ -595,7 +595,7 @@
         return;
       }
       closeOverlay('manual-overlay');
-      await refreshOtherBrokersData();
+      await reloadAllData();
       showToast('Holding added', true);
     } catch (err) {
       showToast(`Error adding holding: ${err.message}`, false);
@@ -610,7 +610,7 @@
         showToast(result.message || 'Failed to delete holding', false);
         return;
       }
-      await refreshOtherBrokersData();
+      await reloadAllData();
     } catch (err) {
       showToast(`Error deleting holding: ${err.message}`, false);
     }
@@ -692,6 +692,13 @@
       : support.why;
   }
 
+  // Keeps the page itself on this device (service-worker.js), so the next
+  // visit starts without waiting for the network, and receives notifications.
+  async function registerWorker() {
+    if (!window.isSecureContext || !('serviceWorker' in navigator)) return null;
+    return navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+  }
+
   async function loadPushSettings() {
     const support = pushSupport();
     renderPushSettings();
@@ -703,7 +710,7 @@
       return;
     }
     try {
-      const registration = await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+      const registration = await registerWorker();
       await navigator.serviceWorker.ready;
       pushState.subscription = await registration.pushManager.getSubscription();
       pushState.active = false;

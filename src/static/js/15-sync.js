@@ -45,9 +45,9 @@
     if (!iso) return null;
     const at = new Date(iso);
     if (Number.isNaN(at.getTime()) || Date.now() - at.getTime() < MARKET_QUIET_MS) return null;
-    const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const time = formatDate(at, { hour: '2-digit', minute: '2-digit' }, 'en-GB');
     const sameDay = at.toDateString() === new Date().toDateString();
-    const day = sameDay ? '' : `${at.toLocaleDateString('en-GB', { weekday: 'short' })} `;
+    const day = sameDay ? '' : `${formatDate(at, { weekday: 'short' }, 'en-GB')} `;
     return `Markets closed · last trade ${day}${time}`;
   }
 

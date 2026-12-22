@@ -11,11 +11,15 @@ const path = require('path');
 const multer = require('multer');
 const packageJson = require('../package.json');
 const { config, col } = require('./config');
-const { getDb, initDb, setRequireContext, runWithDb, currentDbFile } = require('./database');
+const { getDb, initDb, statement, setRequireContext, runWithDb, currentDbFile } = require('./database');
 const { openAccounts } = require('./accounts');
 const { createAccountGate, createNetworkCheck } = require('./auth');
+const { createAnswerCache, refuse } = require('./answerCache');
+const { TextBody, sendText } = require('./httpText');
+const { createPriceBook } = require('./priceBook');
+const { createClerkKeys } = require('./clerkKeys');
 const { resolveTickerFromIsin } = require('./tickerResolver');
-const { fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
+const { getYahoo, fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { clearDegiroTrades, processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
 const { createSaxoClient } = require('./saxoApi');
 const { syncSaxo, syncMessage } = require('./saxoSync');
@@ -73,11 +77,21 @@ function redirectCanonicalOrigin(req, res, next) {
 
 app.use(redirectCanonicalOrigin);
 
-// Serve static files. The app script is joined from its parts (appBundle.js).
-app.get('/static/app.js', (_req, res) => {
-  res.type('application/javascript').set('Cache-Control', 'no-cache').send(appBundle());
+// Static files. The page asks for its script and styles by the hash of their
+// contents (?v=, see indexHtml), so that exact file may stay in the browser
+// for good; without the hash it is checked every time.
+const FOREVER = 'public, max-age=31536000, immutable';
+const STATIC_DIR = path.join(__dirname, 'static');
+app.get('/static/:name(app.js|auth.js|styles.css)', (req, res) => {
+  const asset = versionedAsset(req.params.name);
+  sendText(req, res, asset.body, req.query.v === asset.hash ? FOREVER : 'no-cache');
 });
-app.use('/static', express.static(path.join(__dirname, 'static')));
+app.use('/static', express.static(STATIC_DIR, {
+  setHeaders(res, file) {
+    if (file.endsWith('.woff2')) res.setHeader('Cache-Control', FOREVER);
+    else if (/\.(png|svg|ico|webp)$/.test(file)) res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+  },
+}));
 app.use(express.json());
 
 // ─── Accounts ────────────────────────────────────────────────────────
@@ -106,7 +120,14 @@ if (accountsEnabled) {
     isOnVpn,
     getUserId: (req) => getAuth(req).userId || null,
   });
-  app.use('/api', clerkMiddleware(config.PUBLIC_URL ? { authorizedParties: [new URL(config.PUBLIC_URL).origin] } : {}));
+  const clerkKeys = createClerkKeys({ fetchKeys: () => clerkClient.jwks.getJwks() });
+  clerkKeys.refresh();
+  setInterval(clerkKeys.refresh, 45 * 60 * 1000).unref();
+  const clerkOptions = config.PUBLIC_URL ? { authorizedParties: [new URL(config.PUBLIC_URL).origin] } : {};
+  app.use('/api', clerkMiddleware((req) => {
+    const jwtKey = clerkKeys.keyFor(req);
+    return jwtKey ? { ...clerkOptions, jwtKey } : clerkOptions;
+  }));
   app.use('/api', accountGate.gate);
   // Invite-only: logins that never got a portfolio are removed after a day.
   const { pruneStrangers } = require('./strangers');
@@ -134,6 +155,42 @@ const uploadFile = [
 async function forEachDatabase(fn) {
   if (accounts) return accounts.forEachAccountDb(fn);
   return fn(null);
+}
+
+// ─── Computed answers ────────────────────────────────────────────────
+// A GET whose answer follows from the database: computed once, then kept
+// until the database or the day changes (answerCache.js). compute() gets
+// { query, params } and returns the body, or refuse(status, body).
+let dayKeyMinute = 0;
+let dayKeyValue = '';
+function dayKey() {
+  const minute = Math.floor(Date.now() / 60000);
+  if (minute !== dayKeyMinute) {
+    const now = new Date();
+    dayKeyMinute = minute;
+    dayKeyValue = `${now.toISOString().slice(0, 10)}|${now.getFullYear()}-${now.getMonth()}-${now.getDate()}|${brusselsNow(now).date}`;
+  }
+  return dayKeyValue;
+}
+
+const answers = createAnswerCache({ getDb, dayKey });
+const computes = new Map();
+
+function answerOf(route, { query = {}, params = {} } = {}) {
+  const key = `${route}|${JSON.stringify(params)}|${JSON.stringify(Object.entries(query).sort(([a], [b]) => (a < b ? -1 : 1)))}`;
+  return answers.answer(key, () => computes.get(route)({ query, params }));
+}
+
+function computed(route, compute, onError = null) {
+  computes.set(route, compute);
+  app.get(route, (req, res, next) => {
+    try {
+      answers.send(req, res, answerOf(route, { query: req.query, params: req.params }));
+    } catch (err) {
+      if (!onError) return next(err);
+      onError(res, err);
+    }
+  });
 }
 
 function persistLivePriceSnapshot(db, stock, quote) {
@@ -169,6 +226,10 @@ function includeOtherBrokers(req) {
 }
 
 function loadExchangeRates(db) {
+  return answers.memo(db, 'exchange-rates', () => readExchangeRates(db));
+}
+
+function readExchangeRates(db) {
   const rateRows = db.prepare('SELECT * FROM exchange_rates').all();
   const globalRates = { EUR: 1.0 };
   const historicalRates = {};
@@ -177,7 +238,7 @@ function loadExchangeRates(db) {
     if (!historicalRates[r.from_currency]) historicalRates[r.from_currency] = [];
     historicalRates[r.from_currency].push([r.date.split('T')[0], r.rate]);
   }
-  for (const arr of Object.values(historicalRates)) arr.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const arr of Object.values(historicalRates)) arr.sort((a, b) => byText(a[0], b[0]));
   return { globalRates, historicalRates };
 }
 
@@ -185,12 +246,15 @@ function getRateOnDate(currency, date, globalRates, historicalRates) {
   if (currency === 'EUR') return 1.0;
   const arr = historicalRates[currency];
   if (!arr || arr.length === 0) return globalRates[currency] ?? fallbacks[currency] ?? 1.0;
-  let rate = arr[0][1];
-  for (const [d, r] of arr) {
-    if (d <= date) rate = r;
-    else break;
+  // Sorted by day: the last rate on or before the date.
+  let low = 0;
+  let high = arr.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (arr[mid][0] <= date) low = mid + 1;
+    else high = mid;
   }
-  return rate;
+  return arr[Math.max(0, low - 1)][1];
 }
 
 const fallbacks = { USD: 0.85, SEK: 0.093, GBP: 1.18 };
@@ -204,7 +268,7 @@ function buildStockRateResolver(transactions, globalRates, historicalRates) {
     (degiroRatesByStock[t.stock_id] = degiroRatesByStock[t.stock_id] || [])
       .push([(t.date || '').split('T')[0], t.exchange_rate]);
   }
-  for (const arr of Object.values(degiroRatesByStock)) arr.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const arr of Object.values(degiroRatesByStock)) arr.sort((a, b) => byText(a[0], b[0]));
 
   return (stockId, currency, date) => {
     if (!currency || currency === 'EUR') return 1.0;
@@ -222,62 +286,103 @@ function buildStockRateResolver(transactions, globalRates, historicalRates) {
   };
 }
 
+// Prices are dated by day (YYYY-MM-DD) or, for live ones, by the second
+// (YYYY-MM-DDTHH:MM:SSZ). Compared as text, everything on or before a day
+// sorts below endOfDay(day), so the date index does the work.
+const endOfDay = (day) => `${day}~`;
+
 function getManualHoldings(db) {
   return db.prepare('SELECT * FROM manual_holdings ORDER BY display_name').all();
 }
 
 function getManualHoldingLatestPrice(db, manualHoldingId) {
-  return db.prepare(
+  return statement(db,
     'SELECT * FROM manual_holding_prices WHERE manual_holding_id = ? ORDER BY date DESC LIMIT 1'
   ).get(manualHoldingId);
 }
 
 function getManualHoldingPriceOnDate(db, manualHoldingId, date) {
-  return db.prepare(
+  return statement(db,
     `SELECT * FROM manual_holding_prices
-     WHERE manual_holding_id = ? AND substr(date, 1, 10) <= ?
-     ORDER BY substr(date, 1, 10) DESC, date DESC
+     WHERE manual_holding_id = ? AND date < ?
+     ORDER BY date DESC
      LIMIT 1`
-  ).get(manualHoldingId, date);
+  ).get(manualHoldingId, endOfDay(date));
 }
 
 function getStockPrevDayPrice(db, stockId, priceDay) {
-  return db.prepare(
+  return statement(db,
     `SELECT * FROM stock_prices
-     WHERE stock_id = ? AND substr(date, 1, 10) < ?
-     ORDER BY substr(date, 1, 10) DESC, date DESC
+     WHERE stock_id = ? AND date < ?
+     ORDER BY date DESC
      LIMIT 1`
   ).get(stockId, priceDay);
 }
 
 function getManualHoldingPrevDayPrice(db, manualHoldingId, priceDay) {
-  return db.prepare(
+  return statement(db,
     `SELECT * FROM manual_holding_prices
-     WHERE manual_holding_id = ? AND substr(date, 1, 10) < ?
-     ORDER BY substr(date, 1, 10) DESC, date DESC
+     WHERE manual_holding_id = ? AND date < ?
+     ORDER BY date DESC
      LIMIT 1`
   ).get(manualHoldingId, priceDay);
 }
 
 function getStockPriceOnOrAfterDate(db, stockId, date) {
-  return db.prepare(
-    `SELECT * FROM stock_prices
-     WHERE stock_id = ? AND substr(date, 1, 10) >= ?
-     ORDER BY substr(date, 1, 10) ASC, date ASC
-     LIMIT 1`
+  return statement(db,
+    'SELECT * FROM stock_prices WHERE stock_id = ? AND date >= ? ORDER BY date LIMIT 1'
   ).get(stockId, date);
 }
 
+function getStockPriceOnDate(db, stockId, date) {
+  return getStockPrevDayPrice(db, stockId, endOfDay(date));
+}
+
+// The last price of a stock, and the last one with a close.
+function getStockLatestPrice(db, stockId) {
+  return statement(db, 'SELECT * FROM stock_prices WHERE stock_id = ? ORDER BY date DESC LIMIT 1').get(stockId);
+}
+
+function getStockLatestClose(db, stockId) {
+  return statement(db,
+    'SELECT * FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL ORDER BY date DESC LIMIT 1'
+  ).get(stockId);
+}
+
+// Every price of every holding: Map of holding id → [{ date, day, close, currency }].
+const priceBooks = new WeakMap();
+
+function pricesOf(db, kind) {
+  let books = priceBooks.get(db);
+  if (!books) {
+    books = {
+      stock: createPriceBook(db, 'stock_prices', 'stock_id'),
+      manual: createPriceBook(db, 'manual_holding_prices', 'manual_holding_id'),
+    };
+    priceBooks.set(db, books);
+  }
+  return answers.memo(db, `prices|${kind}`, books[kind]);
+}
+
+// Every trade, oldest day first. Shared by several answers: read only.
+function allTransactionsOf(db) {
+  return answers.memo(db, 'transactions', () => db.prepare('SELECT * FROM transactions ORDER BY date').all());
+}
+
 function getManualHoldingPriceOnOrAfterDate(db, manualHoldingId, date) {
-  return db.prepare(
+  return statement(db,
     `SELECT * FROM manual_holding_prices
-     WHERE manual_holding_id = ? AND substr(date, 1, 10) >= ?
-     ORDER BY substr(date, 1, 10) ASC, date ASC
+     WHERE manual_holding_id = ? AND date >= ?
+     ORDER BY date
      LIMIT 1`
   ).get(manualHoldingId, date);
 }
 
 function enrichManualHoldings(db) {
+  return answers.memo(db, 'manual-holdings', () => readManualHoldings(db));
+}
+
+function readManualHoldings(db) {
   const holdings = getManualHoldings(db);
   if (!holdings.length) return [];
 
@@ -362,14 +467,15 @@ function roundQty(n) {
   return Math.round(n * 1e6) / 1e6;
 }
 
+// Dates and times are ISO text, so plain text order is their order.
+function byText(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function sortTransactions(transactions) {
-  return [...transactions].sort((a, b) => {
-    const da = (a.date || '').localeCompare(b.date || '');
-    if (da) return da;
-    const ta = (a.time || '').localeCompare(b.time || '');
-    if (ta) return ta;
-    return (a.id || 0) - (b.id || 0);
-  });
+  return [...transactions].sort((a, b) => (
+    byText(a.date || '', b.date || '') || byText(a.time || '', b.time || '') || (a.id || 0) - (b.id || 0)
+  ));
 }
 
 // Walks a position FIFO through a period that starts after the close of
@@ -640,21 +746,17 @@ function downsampleSeries(dates, values, extra = null, maxPoints = 900) {
 // Historical prices use one YYYY-MM-DD row per day, while live refreshes add
 // timestamped snapshots. Keep the latest snapshot for each calendar day so a
 // chart never receives multiple points with the same x-coordinate.
+// `prices` come oldest first.
 function latestPricesByDay(prices) {
-  const latestByDay = new Map();
+  const daily = [];
   for (const price of prices || []) {
-    const rawDate = String(price.date || '');
-    const day = rawDate.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || price.close == null) continue;
-    const current = latestByDay.get(day);
-    if (!current || rawDate >= current.rawDate) {
-      latestByDay.set(day, { rawDate, price });
-    }
+    const day = String(price.date || '').slice(0, 10);
+    if (price.close == null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const entry = { date: day, close: price.close, currency: price.currency };
+    if (daily.length && daily[daily.length - 1].date === day) daily[daily.length - 1] = entry;
+    else daily.push(entry);
   }
-
-  return [...latestByDay.values()]
-    .sort((a, b) => a.price.date.localeCompare(b.price.date))
-    .map(({ price }) => ({ ...price, date: String(price.date).slice(0, 10) }));
+  return daily;
 }
 
 function buildPositionChartSeries(prices, transactions, rateFor) {
@@ -766,9 +868,22 @@ async function collectAndPersistLiveQuotes() {
 
   const manualHoldings = getManualHoldings(db);
 
+  // Today's exchange rates travel in the same request when they are missing.
+  const missingRates = currenciesWithoutRate(db);
+  const live = await fetchLiveQuotes([
+    ...[...holdings, ...manualHoldings].map((h) => h.yahoo_ticker),
+    ...missingRates.map(rateTicker),
+  ]);
+  // One transaction, so one write to disk instead of one per holding.
+  return db.transaction(() => {
+    storeRates(db, missingRates, live);
+    return persistLiveQuotes(db, holdings, manualHoldings, live);
+  })();
+}
+
+function persistLiveQuotes(db, holdings, manualHoldings, live) {
   const quotes = [];
   const errors = [];
-  const live = await fetchLiveQuotes([...holdings, ...manualHoldings].map((h) => h.yahoo_ticker));
 
   for (const stock of holdings) {
     if (!stock.yahoo_ticker) {
@@ -986,8 +1101,8 @@ app.get('/api/ping', (_req, res) => {
     started: new Date(SERVER_START_TIME).toISOString(),
     uptime_seconds: s,
     uptime,
-    // The app.js hash the page would load now: an open app that runs another
-    // one reloads (static/js/03-shell.js).
+    // The page as it is served now: an open app made from another one
+    // reloads (static/js/03-shell.js).
     build: appBuild(),
   });
 });
@@ -997,38 +1112,67 @@ app.get('/api/ping', (_req, res) => {
 // phone never runs a new app.js against an older styles.css: Cloudflare has
 // browsers keep /static files for hours whatever the server says.
 const VERSIONED_ASSETS = ['styles.css', 'auth.js', 'app.js'];
-let cachedIndex = null;
+const IN_PRODUCTION = process.env.NODE_ENV === 'production';
+const assetCache = new Map();
 
-function assetHash(name) {
-  const body = name === 'app.js' ? appBundle() : fs.readFileSync(path.join(__dirname, 'static', name));
-  return crypto.createHash('sha1').update(body).digest('hex').slice(0, 10);
+// { body, hash } of a script or stylesheet. Read once in production, on
+// every request otherwise, so edits show up on reload.
+function versionedAsset(name) {
+  let asset = assetCache.get(name);
+  if (asset && IN_PRODUCTION) return asset;
+  const text = name === 'app.js' ? appBundle() : fs.readFileSync(path.join(STATIC_DIR, name));
+  const type = name.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
+  const body = new TextBody(text, type);
+  if (asset?.body.version === body.version) return asset;
+  asset = { body, hash: crypto.createHash('sha1').update(body.plain).digest('hex').slice(0, 10) };
+  if (IN_PRODUCTION) body.compressBest();
+  assetCache.set(name, asset);
+  return asset;
 }
 
-let cachedBuild = null;
+// { body, build } of the page. The build covers the page itself and, by
+// their hashes, its script and styles.
+let indexPage = null;
 
 function appBuild() {
-  if (cachedBuild && process.env.NODE_ENV === 'production') return cachedBuild;
-  cachedBuild = assetHash('app.js');
-  return cachedBuild;
+  return indexHtml().build;
+}
+
+// What static/auth.js needs to know before it can start, and Clerk's script
+// (fetched while the page is still being read).
+function signInHead() {
+  const settings = { accounts: accountsEnabled, publishable_key: accountsEnabled ? config.CLERK_PUBLISHABLE_KEY : null };
+  const meta = `<meta name="portfolio-auth" content='${JSON.stringify(settings)}'>`;
+  if (!accountsEnabled) return meta;
+  const host = Buffer.from(config.CLERK_PUBLISHABLE_KEY.split('_')[2] || '', 'base64').toString().replace(/\$$/, '');
+  return `${meta}\n  <link rel="preload" href="https://${host}/npm/@clerk/clerk-js@6/dist/clerk.browser.js" as="script" crossorigin>`;
 }
 
 function indexHtml() {
-  if (cachedIndex && process.env.NODE_ENV === 'production') return cachedIndex;
-  let html = fs.readFileSync(path.join(__dirname, 'static', 'index.html'), 'utf8');
+  if (indexPage && IN_PRODUCTION) return indexPage;
+  let html = fs.readFileSync(path.join(STATIC_DIR, 'index.html'), 'utf8')
+    .replace('</head>', `  ${signInHead()}\n</head>`);
   for (const name of VERSIONED_ASSETS) {
-    html = html.replace(`"/static/${name}"`, `"/static/${name}?v=${assetHash(name)}"`);
+    html = html.replaceAll(`"/static/${name}"`, `"/static/${name}?v=${versionedAsset(name).hash}"`);
   }
-  cachedIndex = html;
-  return html;
+  const build = crypto.createHash('sha1').update(html).digest('hex').slice(0, 10);
+  if (indexPage?.build === build) return indexPage;
+  const body = new TextBody(html.replace('</head>', `  <meta name="portfolio-build" content="${build}">\n</head>`), 'text/html; charset=utf-8');
+  if (IN_PRODUCTION) body.compressBest();
+  indexPage = { body, build };
+  return indexPage;
 }
 
-app.get(['/', '/claim/:token'], (_req, res) => {
-  res.type('html').set('Cache-Control', 'no-cache').send(indexHtml());
+app.get(['/', '/claim/:token'], (req, res) => {
+  // The service worker may keep this page (static/service-worker.js).
+  if (IN_PRODUCTION) res.set('X-App-Shell', 'keep');
+  sendText(req, res, indexHtml().body, 'no-cache');
 });
 
 // ─── PWA assets ──────────────────────────────────────────────────────
 app.get('/service-worker.js', (_req, res) => {
   res.setHeader('Service-Worker-Allowed', '/');
+  res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Content-Type', 'application/javascript');
   res.sendFile(path.join(__dirname, 'static', 'service-worker.js'));
 });
@@ -1039,11 +1183,9 @@ app.get('/manifest.json', (_req, res) => {
 });
 
 // ─── Config ──────────────────────────────────────────────────────────
-app.get('/api/config', (_req, res) => {
-  res.json({
-    include_other_brokers_default: config.INCLUDE_OTHER_BROKERS_DEFAULT,
-  });
-});
+computed('/api/config', () => ({
+  include_other_brokers_default: config.INCLUDE_OTHER_BROKERS_DEFAULT,
+}));
 
 // ─── User preferences ────────────────────────────────────────────────
 const SUMMARY_CARD_KEYS = ['current_value', 'net_invested', 'deposits', 'current_profit_loss', 'total_profit_loss'];
@@ -1059,17 +1201,12 @@ function getSummaryCardVisibility(db) {
   return result;
 }
 
-app.get('/api/user-preferences', (_req, res) => {
-  try {
-    const db = getDb();
-    res.json({
-      success: true,
-      summary_cards: getSummaryCardVisibility(db),
-    });
-  } catch (err) {
-    console.error('Get user preferences error:', err);
-    res.status(500).json({ success: false, message: `Error loading preferences: ${err.message}` });
-  }
+computed('/api/user-preferences', () => ({
+  success: true,
+  summary_cards: getSummaryCardVisibility(getDb()),
+}), (res, err) => {
+  console.error('Get user preferences error:', err);
+  res.status(500).json({ success: false, message: `Error loading preferences: ${err.message}` });
 });
 
 app.post('/api/user-preferences', (req, res) => {
@@ -1152,30 +1289,28 @@ function degiroBuysByMonth(db, months) {
   return out;
 }
 
-app.get('/api/plan', (req, res) => {
-  try {
-    const history = computeValuationHistory(includeOtherBrokers(req));
-    const today = brusselsNow().date;
-    const plan = readPlan(history, today);
-    const expected = plan.monthly_amount
-      ? { ...(plan.detected || {}), amount: plan.monthly_amount }
-      : plan.detected;
-    const month = today.slice(0, 7);
-    res.json({
-      ...plan,
-      today,
-      expected,
-      this_month: monthStatus(history, today, expected),
-      habit: buyHabit(history, today),
-      invested: history.invested?.length ? history.invested[history.invested.length - 1] : 0,
-      buy_day: expected?.day ? buyDayIn(month, expected.day) : null,
-      next_buy_day: expected?.day ? buyDayIn(shiftMonthKey(month, 1), expected.day) : null,
-      buys: degiroBuysByMonth(getDb(), 36),
-    });
-  } catch (err) {
-    console.error('Plan error:', err);
-    res.status(500).json({ success: false, message: err.message });
-  }
+computed('/api/plan', (req) => {
+  const history = computeValuationHistory(includeOtherBrokers(req));
+  const today = brusselsNow().date;
+  const plan = readPlan(history, today);
+  const expected = plan.monthly_amount
+    ? { ...(plan.detected || {}), amount: plan.monthly_amount }
+    : plan.detected;
+  const month = today.slice(0, 7);
+  return {
+    ...plan,
+    today,
+    expected,
+    this_month: monthStatus(history, today, expected),
+    habit: buyHabit(history, today),
+    invested: history.invested?.length ? history.invested[history.invested.length - 1] : 0,
+    buy_day: expected?.day ? buyDayIn(month, expected.day) : null,
+    next_buy_day: expected?.day ? buyDayIn(shiftMonthKey(month, 1), expected.day) : null,
+    buys: degiroBuysByMonth(getDb(), 36),
+  };
+}, (res, err) => {
+  console.error('Plan error:', err);
+  res.status(500).json({ success: false, message: err.message });
 });
 
 app.post('/api/plan', (req, res) => {
@@ -1219,10 +1354,10 @@ app.post('/api/plan', (req, res) => {
 // The trades of one calendar year: how many buys and sells, what they cost
 // or paid, the fees, per product. The values and the market result come from
 // the valuation history in the browser; holdings at year end from time-travel.
-app.get('/api/year-review/:year', (req, res) => {
+computed('/api/year-review/:year', (req) => {
   const year = Number(req.params.year);
   if (!Number.isInteger(year) || year < 1990 || year > 2100) {
-    return res.status(400).json({ success: false, message: 'Invalid year' });
+    return refuse(400, { success: false, message: 'Invalid year' });
   }
   const rows = getDb().prepare(`
     SELECT t.date, t.quantity, t.total_eur, t.value_eur, t.fees_eur, s.id AS stock_id, s.name, s.isin
@@ -1253,7 +1388,7 @@ app.get('/api/year-review/:year', (req, res) => {
     product.fees += fees;
   }
   const round = (o) => ({ count: o.count, eur: round2(o.eur), fees: round2(o.fees) });
-  res.json({
+  return {
     success: true,
     year,
     buys: round(totals.buys),
@@ -1263,7 +1398,7 @@ app.get('/api/year-review/:year', (req, res) => {
     products: [...products.values()]
       .map((p) => ({ ...p, buys: round(p.buys), sells: round(p.sells) }))
       .sort((a, b) => (b.buys.eur + b.sells.eur) - (a.buys.eur + a.sells.eur)),
-  });
+  };
 });
 
 // ─── Phone notifications (web push) ────────────────────────────────────
@@ -1305,10 +1440,7 @@ app.post('/api/push/test', async (req, res) => {
 });
 
 // ─── Manual / other-broker holdings ──────────────────────────────────
-app.get('/api/manual-holdings', (_req, res) => {
-  const db = getDb();
-  res.json({ holdings: enrichManualHoldings(db) });
-});
+computed('/api/manual-holdings', () => ({ holdings: enrichManualHoldings(getDb()) }));
 
 app.post('/api/manual-holdings', async (req, res) => {
   try {
@@ -1366,7 +1498,7 @@ app.delete('/api/manual-holdings/:id', (req, res) => {
 });
 
 // ─── Holdings ────────────────────────────────────────────────────────
-app.get('/api/holdings', (req, res) => {
+computed('/api/holdings', (req) => {
   const db = getDb();
   const includeManual = includeOtherBrokers(req);
 
@@ -1379,46 +1511,13 @@ app.get('/api/holdings', (req, res) => {
   const result = [];
 
   if (holdings.length) {
-    const stockIds = holdings.map((h) => h.id);
-    const idPlaceholders = stockIds.map(() => '?').join(',');
-
-    const latestPrices = db.prepare(`
-      SELECT sp.* FROM stock_prices sp
-      INNER JOIN (
-        SELECT stock_id, MAX(date) as max_date FROM stock_prices
-        WHERE stock_id IN (${idPlaceholders}) GROUP BY stock_id
-      ) sub ON sp.stock_id = sub.stock_id AND sp.date = sub.max_date
-    `).all(...stockIds);
-
-    const latestByStock = {};
-    for (const p of latestPrices) latestByStock[p.stock_id] = p;
-
-    const prevByStock = {};
-    for (const h of holdings) {
-      const latest = latestByStock[h.id];
-      const latestDay = latest ? (latest.date || '').split('T')[0] : null;
-      if (latestDay) prevByStock[h.id] = getStockPrevDayPrice(db, h.id, latestDay);
-    }
-
     const { globalRates, historicalRates } = loadExchangeRates(db);
-    const currentYear = new Date().getFullYear();
-    const ytdStartDate = `${currentYear}-01-01`;
-    const ytdStartPrices = db.prepare(`
-      SELECT sp.* FROM stock_prices sp
-      INNER JOIN (
-        SELECT stock_id, MIN(date) as min_date FROM stock_prices
-        WHERE stock_id IN (${idPlaceholders}) AND substr(date, 1, 10) >= ?
-        GROUP BY stock_id
-      ) sub ON sp.stock_id = sub.stock_id AND sp.date = sub.min_date
-    `).all(...stockIds, ytdStartDate);
-
-    const ytdStartByStock = {};
-    for (const p of ytdStartPrices) ytdStartByStock[p.stock_id] = p;
+    const ytdStartDate = `${new Date().getFullYear()}-01-01`;
 
     for (const h of holdings) {
-      const latest = latestByStock[h.id];
-      const prev = prevByStock[h.id];
+      const latest = getStockLatestPrice(db, h.id);
       const latestDay = latest ? (latest.date || '').split('T')[0] : null;
+      const prev = latestDay ? getStockPrevDayPrice(db, h.id, latestDay) : null;
       let priceChangePct = null;
       if (latest?.close && prev?.close && prev.close > 0) {
         priceChangePct = ((latest.close - prev.close) / prev.close) * 100;
@@ -1428,7 +1527,7 @@ app.get('/api/holdings', (req, res) => {
       let ytdChangeEur = null;
       let ytdChangePct = null;
       if (latest?.close != null && latestDay) {
-        const ytdStartRow = ytdStartByStock[h.id];
+        const ytdStartRow = getStockPriceOnOrAfterDate(db, h.id, ytdStartDate);
         if (ytdStartRow?.close != null && ytdStartRow.close > 0) {
           const ytdStartDay = (ytdStartRow.date || '').split('T')[0];
           const ytdCurrency = ytdStartRow.currency || currency;
@@ -1447,7 +1546,7 @@ app.get('/api/holdings', (req, res) => {
         symbol: h.symbol,
         name: h.name,
         isin: h.isin,
-        broker: brokerOfStock(h),
+        broker: brokerOfStock(db, h),
         currency,
         degiro_currency: h.currency,
         shares: h.total_qty,
@@ -1468,80 +1567,93 @@ app.get('/api/holdings', (req, res) => {
     result.push(...manual);
   }
 
-  res.json({ holdings: result });
+  return { holdings: result };
 });
 
 // ─── Market data status ──────────────────────────────────────────────
-app.get('/api/market-data-status', (_req, res) => {
-  const db = getDb();
-  const latest = db.prepare('SELECT date FROM stock_prices ORDER BY date DESC LIMIT 1').get();
-  res.json({
+computed('/api/market-data-status', () => {
+  const latest = getDb().prepare('SELECT date FROM stock_prices ORDER BY date DESC LIMIT 1').get();
+  return {
     latest_date: latest?.date ?? null,
     has_data: !!latest,
-  });
+  };
 });
 
 // ─── Exchange rates ──────────────────────────────────────────────────
-app.get('/api/exchange-rates', async (_req, res) => {
-  const db = getDb();
+const RATE_CURRENCIES = ['USD', 'GBP', 'SEK'];
+const rateTicker = (currency) => `${currency}EUR=X`;
+
+function rateOfToday(db, currency) {
   const today = new Date().toISOString().split('T')[0];
-  const currencies = ['USD', 'GBP', 'SEK'];
+  return db.prepare(
+    'SELECT rate FROM exchange_rates WHERE from_currency = ? AND to_currency = ? AND date >= ?'
+  ).get(currency, 'EUR', today)?.rate ?? null;
+}
+
+function currenciesWithoutRate(db) {
+  return RATE_CURRENCIES.filter((currency) => rateOfToday(db, currency) == null);
+}
+
+function storeRates(db, currencies, quotes) {
+  const today = new Date().toISOString().split('T')[0];
+  const insert = db.prepare('INSERT INTO exchange_rates (date, from_currency, to_currency, rate) VALUES (?, ?, ?, ?)');
+  for (const currency of currencies) {
+    const rate = quotes[rateTicker(currency)]?.price;
+    // Asked for again: another refresh may have stored it while this one waited.
+    if (rate && rateOfToday(db, currency) == null) insert.run(today, currency, 'EUR', rate);
+  }
+}
+
+// What is known now: today's rate, else the latest stored one.
+computes.set('/api/exchange-rates', () => {
+  const db = getDb();
+  const { globalRates } = loadExchangeRates(db);
   const rates = { EUR: 1.0 };
-  const fallbacks = { USD: 0.85, SEK: 0.093, GBP: 1.18 };
+  for (const currency of RATE_CURRENCIES) {
+    rates[currency] = rateOfToday(db, currency) ?? globalRates[currency] ?? fallbacks[currency] ?? 1.0;
+  }
+  return { success: true, rates };
+});
 
-  for (const c of currencies) {
-    const cached = db.prepare(
-      'SELECT rate FROM exchange_rates WHERE from_currency = ? AND to_currency = ? AND date >= ?'
-    ).get(c, 'EUR', today);
-
-    if (cached) {
-      rates[c] = cached.rate;
-    } else {
-      try {
-        const YahooFinance = (await import('yahoo-finance2')).default;
-        const yf = new YahooFinance();
-        const quote = await yf.quote(`${c}EUR=X`);
-        if (quote?.regularMarketPrice) {
-          rates[c] = quote.regularMarketPrice;
-          db.prepare('INSERT INTO exchange_rates (date, from_currency, to_currency, rate) VALUES (?, ?, ?, ?)')
-            .run(today, c, 'EUR', rates[c]);
-        } else {
-          rates[c] = fallbacks[c] || 1.0;
-        }
-      } catch {
-        rates[c] = fallbacks[c] || 1.0;
-      }
+app.get('/api/exchange-rates', async (req, res) => {
+  const db = getDb();
+  const missing = currenciesWithoutRate(db);
+  if (missing.length) {
+    try {
+      const quotes = await fetchLiveQuotes(missing.map(rateTicker));
+      db.transaction(() => storeRates(db, missing, quotes))();
+    } catch (err) {
+      console.error('Exchange rates failed:', err.message);
     }
   }
-
-  res.json({ success: true, rates });
+  answers.send(req, res, answerOf('/api/exchange-rates'));
 });
 
 // ─── Stock prices ────────────────────────────────────────────────────
-app.get('/api/stock/:stockId/prices', (req, res) => {
+computed('/api/stock/:stockId/prices', (req) => {
   const db = getDb();
   const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(req.params.stockId);
-  if (!stock) return res.status(404).json({ error: 'Stock not found' });
+  if (!stock) return refuse(404, { error: 'Stock not found' });
 
   const prices = db.prepare('SELECT * FROM stock_prices WHERE stock_id = ? ORDER BY date').all(stock.id);
 
-  res.json({
+  return {
     stock: { id: stock.id, name: stock.name, symbol: stock.symbol, currency: stock.currency },
     prices: prices.map((p) => ({
       date: p.date, open: p.open, high: p.high, low: p.low, close: p.close, volume: p.volume, currency: p.currency,
     })),
-  });
+  };
 });
 
 // ─── Stock transactions ──────────────────────────────────────────────
-app.get('/api/stock/:stockId/transactions', (req, res) => {
+computed('/api/stock/:stockId/transactions', (req) => {
   const db = getDb();
   const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(req.params.stockId);
-  if (!stock) return res.status(404).json({ error: 'Stock not found' });
+  if (!stock) return refuse(404, { error: 'Stock not found' });
 
   const transactions = db.prepare('SELECT * FROM transactions WHERE stock_id = ? ORDER BY date').all(stock.id);
 
-  res.json({
+  return {
     stock: { id: stock.id, name: stock.name, symbol: stock.symbol, currency: stock.currency },
     transactions: transactions.map((t) => ({
       id: t.id,
@@ -1553,14 +1665,14 @@ app.get('/api/stock/:stockId/transactions', (req, res) => {
       fees_eur: t.fees_eur || 0,
       transaction_type: t.quantity > 0 ? 'buy' : 'sell',
     })),
-  });
+  };
 });
 
 // ─── Chart data ──────────────────────────────────────────────────────
-app.get('/api/stock/:stockId/chart-data', (req, res) => {
+computed('/api/stock/:stockId/chart-data', (req) => {
   const db = getDb();
   const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(req.params.stockId);
-  if (!stock) return res.status(404).json({ error: 'Stock not found' });
+  if (!stock) return refuse(404, { error: 'Stock not found' });
 
   const prices = db.prepare(
     'SELECT * FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL ORDER BY date'
@@ -1687,7 +1799,7 @@ app.get('/api/stock/:stockId/chart-data', (req, res) => {
     }
   }
 
-  res.json({
+  return {
     stock: {
       id: stock.id, name: stock.name, symbol: stock.symbol,
       currency: stock.currency, data_provider: stock.data_provider || 'unknown',
@@ -1699,11 +1811,11 @@ app.get('/api/stock/:stockId/chart-data', (req, res) => {
     indices: indicesData,
     stock_normalized: stockNormalized,
     position_percentage: positionPercentage,
-  });
+  };
 });
 
 // ─── Portfolio summary ───────────────────────────────────────────────
-app.get('/api/portfolio-summary', (req, res) => {
+computed('/api/portfolio-summary', (req) => {
   const db = getDb();
   const includeManual = includeOtherBrokers(req);
 
@@ -1725,9 +1837,8 @@ app.get('/api/portfolio-summary', (req, res) => {
 
   // Match the valuation-history series: net cash into securities across all
   // transactions, including closed positions (sale proceeds reduce invested).
-  const allTrans = db.prepare('SELECT quantity, total_eur FROM transactions').all();
   let totalNetInvested = 0;
-  for (const t of allTrans) {
+  for (const t of db.prepare('SELECT quantity, total_eur FROM transactions').all()) {
     totalNetInvested += t.quantity > 0 ? Math.abs(t.total_eur) : -Math.abs(t.total_eur);
   }
 
@@ -1743,23 +1854,10 @@ app.get('/api/portfolio-summary', (req, res) => {
   let currentValue = 0;
 
   if (holdings.length) {
-    const stockIds = holdings.map((h) => h.id);
-    const idPlaceholders = stockIds.map(() => '?').join(',');
-    const latestPrices = db.prepare(`
-      SELECT sp.* FROM stock_prices sp
-      INNER JOIN (
-        SELECT stock_id, MAX(date) as max_date FROM stock_prices
-        WHERE stock_id IN (${idPlaceholders}) AND close IS NOT NULL GROUP BY stock_id
-      ) sub ON sp.stock_id = sub.stock_id AND sp.date = sub.max_date
-    `).all(...stockIds);
-
-    const priceByStock = {};
-    for (const p of latestPrices) priceByStock[p.stock_id] = p;
-
     const { globalRates } = loadExchangeRates(db);
 
     for (const h of holdings) {
-      const pr = priceByStock[h.id];
+      const pr = getStockLatestClose(db, h.id);
       if (pr?.close) {
         const currency = pr.currency || h.currency;
         const rate = globalRates[currency] ?? fallbacks[currency] ?? 1.0;
@@ -1791,7 +1889,7 @@ app.get('/api/portfolio-summary', (req, res) => {
   const totalProfitLoss = combinedCurrentValue - netDeposited;
   const totalProfitLossPercent = netDeposited > 0 ? (totalProfitLoss / netDeposited) * 100 : 0;
 
-  res.json({
+  return {
     total_holdings: holdings.length + manualCount,
     net_invested: Math.round(combinedNetInvested * 100) / 100,
     open_cost: Math.round(combinedOpenCost * 100) / 100,
@@ -1809,7 +1907,7 @@ app.get('/api/portfolio-summary', (req, res) => {
     other_brokers_value: Math.round(manualValue * 100) / 100,
     other_brokers_invested: Math.round(manualInvested * 100) / 100,
     other_brokers_count: manualCount,
-  });
+  };
 });
 
 // ─── Portfolio valuation history ─────────────────────────────────────
@@ -1817,79 +1915,43 @@ app.get('/api/portfolio-summary', (req, res) => {
 // by the monthly plan and the notifier, not only by the chart.
 function computeValuationHistory(includeManual) {
   const db = getDb();
+  return answers.memo(db, `valuation-history|${includeManual}`, () => readValuationHistory(db, includeManual));
+}
 
-  const allTransactions = db.prepare('SELECT * FROM transactions ORDER BY date').all();
+function readValuationHistory(db, includeManual) {
+  const allTransactions = allTransactionsOf(db);
   const manualHoldings = includeManual ? db.prepare('SELECT * FROM manual_holdings').all() : [];
 
   if (!allTransactions.length && !manualHoldings.length) {
     return { dates: [], invested: [], open_cost: [], values: [] };
   }
 
-  const hasDegiro = allTransactions.length > 0;
-
-  // Determine start date
-  let firstDate;
-  if (hasDegiro) {
-    firstDate = allTransactions[0].date?.split('T')[0] || allTransactions[0].date;
-  } else {
-    firstDate = manualHoldings
-      .filter((m) => m.purchase_date)
-      .sort((a, b) => a.purchase_date.localeCompare(b.purchase_date))[0]?.purchase_date
-      || new Date().toISOString().split('T')[0];
-  }
-
-  const manualFirstDate = manualHoldings
-    .filter((m) => m.purchase_date)
-    .sort((a, b) => a.purchase_date.localeCompare(b.purchase_date))[0]?.purchase_date
-    || firstDate;
-
-  // Collect all dates from DEGIRO and manual price series
-  const dateSet = new Set();
-
-  if (hasDegiro) {
-    const degiroDates = db.prepare(
-      'SELECT DISTINCT substr(date, 1, 10) as date FROM stock_prices WHERE substr(date, 1, 10) >= ? ORDER BY date'
-    ).all(firstDate);
-    for (const r of degiroDates) dateSet.add(r.date);
-  }
-
-  for (const m of manualHoldings) {
-    if (m.purchase_date) dateSet.add(m.purchase_date);
-    const manualDates = db.prepare(
-      'SELECT DISTINCT substr(date, 1, 10) as date FROM manual_holding_prices WHERE manual_holding_id = ? AND substr(date, 1, 10) >= ? ORDER BY date'
-    ).all(m.id, manualFirstDate);
-    for (const r of manualDates) dateSet.add(r.date);
-  }
-
   const today = new Date().toISOString().split('T')[0];
-  dateSet.add(today);
+  const firstPurchase = manualHoldings.map((m) => m.purchase_date).filter(Boolean).sort()[0];
+  const firstDate = allTransactions.length
+    ? allTransactions[0].date?.split('T')[0] || allTransactions[0].date
+    : firstPurchase || today;
+  const manualFirstDate = firstPurchase || firstDate;
 
-  const priceDates = Array.from(dateSet).sort();
-  if (!priceDates.length) return { dates: [], invested: [], open_cost: [], values: [] };
-
-  // Load DEGIRO prices
-  const priceByStock = {};
-  if (hasDegiro) {
-    const allPrices = db.prepare('SELECT * FROM stock_prices WHERE substr(date, 1, 10) >= ?').all(firstDate);
-    for (const p of allPrices) {
-      (priceByStock[p.stock_id] = priceByStock[p.stock_id] || []).push(p);
+  // The days are those with a price anywhere, the purchase days and today.
+  const days = new Set([today]);
+  // Each series starts at its first price from `since` on.
+  const seriesSince = (kind, since) => {
+    const series = new Map();
+    for (const [id, prices] of pricesOf(db, kind)) {
+      let start = 0;
+      while (start < prices.length && prices[start].date < since) start++;
+      series.set(id, { prices, start });
+      let last = '';
+      for (let i = start; i < prices.length; i++) {
+        if (prices[i].day !== last) days.add(last = prices[i].day);
+      }
     }
-    for (const sid of Object.keys(priceByStock)) {
-      priceByStock[sid].sort((a, b) => a.date.localeCompare(b.date));
-    }
-  }
-
-  // Load manual prices
-  const manualPricesByHolding = {};
-  if (includeManual) {
-    const allManualPrices = db.prepare('SELECT * FROM manual_holding_prices WHERE substr(date, 1, 10) >= ?').all(manualFirstDate);
-    for (const p of allManualPrices) {
-      (manualPricesByHolding[p.manual_holding_id] = manualPricesByHolding[p.manual_holding_id] || []).push(p);
-    }
-    for (const hid of Object.keys(manualPricesByHolding)) {
-      manualPricesByHolding[hid].sort((a, b) => a.date.localeCompare(b.date));
-    }
-  }
+    return series;
+  };
+  const stockPrices = allTransactions.length ? seriesSince('stock', firstDate) : new Map();
+  const manualPrices = manualHoldings.length ? seriesSince('manual', manualFirstDate) : new Map();
+  for (const m of manualHoldings) if (m.purchase_date) days.add(m.purchase_date);
 
   const { globalRates, historicalRates } = loadExchangeRates(db);
   const stockPriceToEur = buildStockRateResolver(allTransactions, globalRates, historicalRates);
@@ -1906,26 +1968,30 @@ function computeValuationHistory(includeManual) {
   // The days run in order, so each price series keeps a cursor that only
   // moves forward: the last price on or before the day, without scanning
   // the whole series again for every day.
-  const cursors = new Map();
-  const latestPriceOn = (prices, day) => {
-    if (!prices?.length) return null;
-    let i = cursors.get(prices) ?? -1;
-    while (i + 1 < prices.length && (prices[i + 1].date || '').slice(0, 10) <= day) i++;
-    cursors.set(prices, i);
-    return i >= 0 && prices[i].close != null ? prices[i] : null;
+  const withCursor = ({ prices, start } = { prices: [], start: 0 }) => ({ prices, start, at: start - 1 });
+  const priceOn = (cursor, day) => {
+    const { prices, start } = cursor;
+    while (cursor.at + 1 < prices.length && prices[cursor.at + 1].day <= day) cursor.at++;
+    return cursor.at >= start && prices[cursor.at].close != null ? prices[cursor.at] : null;
   };
+  const stockCursors = new Map();
+  const manualCursors = manualHoldings.map((m) => withCursor(manualPrices.get(m.id)));
 
   const dates = [];
   const investedSeries = [];
   const openCostSeries = [];
   const valueSeries = [];
-  let runningInvested = 0;
   const runningHoldings = {};
   const runningLotsByStock = {};
+  let runningInvested = 0;
+  // What is held and what it cost only changes on a day with a trade.
+  let held = [];
+  let openCost = 0;
   let eventIdx = 0;
 
-  for (const priceDate of priceDates) {
-    while (eventIdx < events.length && events[eventIdx].date <= priceDate) {
+  for (const day of [...days].sort()) {
+    const firstEvent = eventIdx;
+    while (eventIdx < events.length && events[eventIdx].date <= day) {
       const e = events[eventIdx];
       runningHoldings[e.stockId] = (runningHoldings[e.stockId] || 0) + e.qty;
       runningInvested += e.invested;
@@ -1945,41 +2011,41 @@ function computeValuationHistory(includeManual) {
       }
       eventIdx++;
     }
-
-    let totalValueEur = 0;
-
-    // DEGIRO value
-    for (const [sid, holdings] of Object.entries(runningHoldings)) {
-      if (holdings <= 0) continue;
-      const price = latestPriceOn(priceByStock[sid], priceDate);
-      if (!price) continue;
-      totalValueEur += holdings * price.close * stockPriceToEur(sid, price.currency, priceDate);
-    }
-
-    // Manual holdings value and invested
-    let manualInvested = 0;
-    for (const m of manualHoldings) {
-      if (!m.purchase_date || m.purchase_date > priceDate) continue;
-      manualInvested += m.cost_basis_eur;
-
-      const price = latestPriceOn(manualPricesByHolding[m.id], priceDate);
-      if (!price) continue;
-
-      const rate = price.currency && price.currency !== 'EUR'
-        ? getRateOnDate(price.currency, priceDate, globalRates, historicalRates)
-        : 1.0;
-      totalValueEur += m.quantity * price.close * rate;
-    }
-
-    dates.push(priceDate);
-    investedSeries.push(Math.round((runningInvested + manualInvested) * 100) / 100);
-    let openCost = 0;
-    for (const [sid, qty] of Object.entries(runningHoldings)) {
-      if (qty <= 1e-8) continue;
-      for (const lot of runningLotsByStock[sid] || []) {
-        if (lot.qty > 1e-8) openCost += lot.cost;
+    if (eventIdx !== firstEvent) {
+      held = [];
+      openCost = 0;
+      for (const [sid, qty] of Object.entries(runningHoldings)) {
+        if (qty > 0) {
+          if (!stockCursors.has(sid)) stockCursors.set(sid, withCursor(stockPrices.get(Number(sid))));
+          held.push({ sid, qty, cursor: stockCursors.get(sid) });
+        }
+        if (qty <= 1e-8) continue;
+        for (const lot of runningLotsByStock[sid]) {
+          if (lot.qty > 1e-8) openCost += lot.cost;
+        }
       }
     }
+
+    let totalValueEur = 0;
+    for (const { sid, qty, cursor } of held) {
+      const price = priceOn(cursor, day);
+      if (price) totalValueEur += qty * price.close * stockPriceToEur(sid, price.currency, day);
+    }
+
+    let manualInvested = 0;
+    manualHoldings.forEach((m, i) => {
+      if (!m.purchase_date || m.purchase_date > day) return;
+      manualInvested += m.cost_basis_eur;
+      const price = priceOn(manualCursors[i], day);
+      if (!price) return;
+      const rate = price.currency && price.currency !== 'EUR'
+        ? getRateOnDate(price.currency, day, globalRates, historicalRates)
+        : 1.0;
+      totalValueEur += m.quantity * price.close * rate;
+    });
+
+    dates.push(day);
+    investedSeries.push(Math.round((runningInvested + manualInvested) * 100) / 100);
     openCostSeries.push(Math.round((openCost + manualInvested) * 100) / 100);
     valueSeries.push(Math.round(totalValueEur * 100) / 100);
   }
@@ -1987,17 +2053,15 @@ function computeValuationHistory(includeManual) {
   return { dates, invested: investedSeries, open_cost: openCostSeries, values: valueSeries };
 }
 
-app.get('/api/portfolio-valuation-history', (req, res) => {
-  res.json(computeValuationHistory(includeOtherBrokers(req)));
-});
+computed('/api/portfolio-valuation-history', (req) => computeValuationHistory(includeOtherBrokers(req)));
 
 // Stocks come from DEGIRO unless a Saxo report brought them in.
 // A fund bought at DEGIRO and at Saxo is one position: name both.
-function brokerOfStock(stock) {
-  const venues = getDb().prepare(`
-    SELECT SUM(venue = 'Saxo') AS saxo, SUM(venue IS NULL OR venue != 'Saxo') AS other
-    FROM transactions WHERE stock_id = ?
-  `).get(stock.id);
+function brokerOfStock(db, stock) {
+  const venues = answers.memo(db, 'venues', () => new Map(db.prepare(`
+    SELECT stock_id, SUM(venue = 'Saxo') AS saxo, SUM(venue IS NULL OR venue != 'Saxo') AS other
+    FROM transactions GROUP BY stock_id
+  `).all().map((row) => [row.stock_id, row]))).get(stock.id);
   if (!venues?.saxo) return stock.exchange === 'Saxo' ? 'Saxo' : 'DEGIRO';
   return venues.other ? 'DEGIRO + Saxo' : 'Saxo';
 }
@@ -2126,12 +2190,8 @@ function serializeFill(messageId, emailSubject, row, duplicate, index) {
   };
 }
 
-app.get('/api/gmail/status', (_req, res) => {
-  try {
-    res.json({ success: true, ...gmail.getStatus() });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
+computed('/api/gmail/status', () => ({ success: true, ...gmail.getStatus() }), (res, err) => {
+  res.status(500).json({ success: false, message: err.message });
 });
 
 app.post('/api/gmail/credentials', async (req, res) => {
@@ -2289,9 +2349,7 @@ function saxoError(res, err) {
   res.status(err.status && err.status < 600 ? err.status : 500).json({ success: false, code: err.code || 'error', message: err.message });
 }
 
-app.get('/api/saxo/status', (_req, res) => {
-  res.json({ success: true, ...saxo.status() });
-});
+computed('/api/saxo/status', () => ({ success: true, ...saxo.status() }));
 
 // Starts the Saxo sign-in: the browser goes to Saxo and comes back on /saxo/callback.
 app.post('/api/saxo/connect', (_req, res) => {
@@ -2382,9 +2440,7 @@ async function saxoJob() {
   }
 }
 
-app.get('/api/imports', (_req, res) => {
-  res.json({ success: true, imports: listImportBatches() });
-});
+computed('/api/imports', () => ({ success: true, imports: listImportBatches() }));
 
 app.post('/api/imports/:id/undo', (req, res) => {
   try {
@@ -2398,15 +2454,16 @@ app.post('/api/imports/:id/undo', (req, res) => {
 });
 
 // ─── Refresh live prices ─────────────────────────────────────────────
-app.post('/api/refresh-live-prices', async (_req, res) => {
+// With ?bundle=<version> the answer also carries everything that follows from
+// the new prices (see bundleFor), or bundle: null when that changed nothing.
+app.post('/api/refresh-live-prices', async (req, res) => {
   try {
     const { quotes, errors } = await collectAndPersistLiveQuotes();
     // Missing daily closes (after a weekend, or days without opening the
     // app) take a request and 5 seconds per holding: fetched after the
     // answer, so the live prices do not wait for them.
     const backfill = startBackgroundBackfill();
-
-    res.json({
+    const answer = JSON.stringify({
       success: true,
       quotes,
       count: quotes.length,
@@ -2414,6 +2471,13 @@ app.post('/api/refresh-live-prices', async (_req, res) => {
       backfill,
       timestamp: new Date().toISOString(), provider: 'yahoo',
     });
+    if (req.query.bundle === undefined) return res.type('json').send(answer);
+
+    markTime(res);
+    const bundle = bundleFor(req);
+    const changed = bundle.version !== req.query.bundle;
+    const text = `${answer.slice(0, -1)},"bundle":${changed ? bundleJson(req, bundle) : 'null'}}`;
+    return sendText(req, res, new TextBody(text, 'application/json; charset=utf-8'), 'no-store');
   } catch (err) {
     res.status(500).json({ success: false, message: `Error fetching live prices: ${err.message}` });
   }
@@ -2490,7 +2554,7 @@ app.post('/api/update-market-data', async (_req, res) => {
 });
 
 // ─── Portfolio performance ───────────────────────────────────────────
-app.get('/api/portfolio-performance', (_req, res) => {
+computed('/api/portfolio-performance', () => {
   const db = getDb();
   const stocks = db.prepare('SELECT * FROM stocks').all();
   const allTrans = db.prepare('SELECT * FROM transactions ORDER BY date').all();
@@ -2536,11 +2600,11 @@ app.get('/api/portfolio-performance', (_req, res) => {
     });
   }
 
-  res.json({ stocks: portfolioData });
+  return { stocks: portfolioData };
 });
 
 // ─── Per-holding / per-purchase performance ──────────────────────────
-app.get('/api/performance', (req, res) => {
+computed('/api/performance', (req) => {
   const db = getDb();
   const includeManual = includeOtherBrokers(req);
   const { globalRates, historicalRates } = loadExchangeRates(db);
@@ -2553,29 +2617,17 @@ app.get('/api/performance', (req, res) => {
   `).all();
 
   if (stocks.length) {
-    const stockIds = stocks.map((s) => s.id);
-    const idPlaceholders = stockIds.map(() => '?').join(',');
-    const latestPrices = db.prepare(`
-      SELECT sp.* FROM stock_prices sp
-      INNER JOIN (
-        SELECT stock_id, MAX(date) as max_date FROM stock_prices
-        WHERE stock_id IN (${idPlaceholders}) AND close IS NOT NULL GROUP BY stock_id
-      ) sub ON sp.stock_id = sub.stock_id AND sp.date = sub.max_date
-    `).all(...stockIds);
-    const latestByStock = {};
-    for (const p of latestPrices) latestByStock[p.stock_id] = p;
-
     for (const stock of stocks) {
       const trans = db.prepare('SELECT * FROM transactions WHERE stock_id = ? ORDER BY date, time, id').all(stock.id);
       const { remaining, realized } = splitLotsFromTransactions(trans);
-      const latest = latestByStock[stock.id];
+      const latest = getStockLatestClose(db, stock.id);
       const currency = latest?.currency || stock.currency || 'EUR';
       const latestDay = latest ? (latest.date || '').split('T')[0] : null;
       const rate = getRateOnDate(currency, latestDay || '9999-12-31', globalRates, historicalRates);
       const shared = {
         id: stock.id,
         is_manual: false,
-        broker: brokerOfStock(stock),
+        broker: brokerOfStock(db, stock),
         name: stock.name,
         symbol: stock.symbol,
         yahoo_ticker: stock.yahoo_ticker,
@@ -2657,7 +2709,7 @@ app.get('/api/performance', (req, res) => {
   }
 
   holdings.sort((a, b) => (b.gain_pct ?? -Infinity) - (a.gain_pct ?? -Infinity));
-  res.json({ holdings });
+  return { holdings };
 });
 
 // ─── Capital gains tax (Belgian meerwaardebelasting) ─────────────────
@@ -2682,10 +2734,10 @@ const PHOTO_PRICE_MIN_DATE = '2025-12-15';
 function photoPriceRow(db, table, idColumn, id) {
   const row = db.prepare(
     `SELECT close, currency, date FROM ${table}
-     WHERE ${idColumn} = ? AND close IS NOT NULL AND substr(date, 1, 10) <= ?
-     ORDER BY substr(date, 1, 10) DESC, date DESC
+     WHERE ${idColumn} = ? AND close IS NOT NULL AND date < ?
+     ORDER BY date DESC
      LIMIT 1`
-  ).get(id, CAPITAL_GAINS.photoDate);
+  ).get(id, endOfDay(CAPITAL_GAINS.photoDate));
   if (!row) return null;
   const day = (row.date || '').split('T')[0];
   return day >= PHOTO_PRICE_MIN_DATE ? { ...row, day } : null;
@@ -2788,13 +2840,13 @@ function computeCapitalGains(db, { until = null } = {}) {
     const open = lots.filter((lot) => lot.qty > 1e-8);
     if (!open.length) continue;
     const latest = db.prepare(
-      'SELECT close, currency, date FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL AND substr(date, 1, 10) <= ? ORDER BY date DESC LIMIT 1'
-    ).get(stock.id, until || '9999-12-31');
+      'SELECT close, currency, date FROM stock_prices WHERE stock_id = ? AND close IS NOT NULL AND date < ? ORDER BY date DESC LIMIT 1'
+    ).get(stock.id, endOfDay(until || '9999-12-31'));
     const latestDay = latest ? (latest.date || '').split('T')[0] : null;
     positions.push({
       key: `s-${stock.id}`,
       is_manual: false,
-      broker: brokerOfStock(stock),
+      broker: brokerOfStock(db, stock),
       name: stock.name,
       isin: stock.isin || null,
       symbol: stock.yahoo_ticker || stock.symbol,
@@ -2845,39 +2897,27 @@ function computeCapitalGains(db, { until = null } = {}) {
   return { rules: CAPITAL_GAINS, sales, positions, warnings: [...new Set(warnings)] };
 }
 
-app.get('/api/capital-gains', (req, res) => {
-  try {
-    const until = /^\d{4}-\d{2}-\d{2}$/.test(req.query.until || '') ? req.query.until : null;
-    res.json(computeCapitalGains(getDb(), { until }));
-  } catch (err) {
-    console.error('Capital gains failed', err);
-    res.status(500).json({ error: err.message });
-  }
+computed('/api/capital-gains', (req) => {
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(req.query.until || '') ? req.query.until : null;
+  return computeCapitalGains(getDb(), { until });
+}, (res, err) => {
+  console.error('Capital gains failed', err);
+  res.status(500).json({ error: err.message });
 });
 
-app.get('/api/stock/:stockId/lot-chart', (req, res) => {
+computed('/api/stock/:stockId/lot-chart', (req) => {
   const db = getDb();
   const qty = Number(req.query.qty);
   const from = String(req.query.from || '').slice(0, 10);
   if (!from || !Number.isFinite(qty) || qty <= 0) {
-    return res.status(400).json({ error: 'qty and from required' });
+    return refuse(400, { error: 'qty and from required' });
   }
 
   const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(req.params.stockId);
-  if (!stock) return res.status(404).json({ error: 'Stock not found' });
+  if (!stock) return refuse(404, { error: 'Stock not found' });
 
   const to = String(req.query.to || '').slice(0, 10);
-  const prices = to
-    ? db.prepare(
-      `SELECT date, close, currency FROM stock_prices
-       WHERE stock_id = ? AND close IS NOT NULL AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) <= ?
-       ORDER BY date`
-    ).all(stock.id, from, to)
-    : db.prepare(
-      `SELECT date, close, currency FROM stock_prices
-       WHERE stock_id = ? AND close IS NOT NULL AND substr(date, 1, 10) >= ?
-       ORDER BY date`
-    ).all(stock.id, from);
+  const prices = (pricesOf(db, 'stock').get(stock.id) || []).filter((p) => p.day >= from && (!to || p.day <= to));
 
   const { globalRates, historicalRates } = loadExchangeRates(db);
   const dates = [];
@@ -2889,25 +2929,21 @@ app.get('/api/stock/:stockId/lot-chart', (req, res) => {
     values.push(round2(qty * p.close * rate));
   }
 
-  res.json(downsampleSeries(dates, values));
+  return downsampleSeries(dates, values);
 });
 
-app.get('/api/manual-holdings/:id/lot-chart', (req, res) => {
+computed('/api/manual-holdings/:id/lot-chart', (req) => {
   const db = getDb();
   const qty = Number(req.query.qty);
   const from = String(req.query.from || '').slice(0, 10);
   if (!from || !Number.isFinite(qty) || qty <= 0) {
-    return res.status(400).json({ error: 'qty and from required' });
+    return refuse(400, { error: 'qty and from required' });
   }
 
   const holding = db.prepare('SELECT * FROM manual_holdings WHERE id = ?').get(req.params.id);
-  if (!holding) return res.status(404).json({ error: 'Holding not found' });
+  if (!holding) return refuse(404, { error: 'Holding not found' });
 
-  const prices = db.prepare(
-    `SELECT date, close, currency FROM manual_holding_prices
-     WHERE manual_holding_id = ? AND close IS NOT NULL AND substr(date, 1, 10) >= ?
-     ORDER BY date`
-  ).all(holding.id, from);
+  const prices = (pricesOf(db, 'manual').get(holding.id) || []).filter((p) => p.day >= from);
 
   const { globalRates, historicalRates } = loadExchangeRates(db);
   const dates = [];
@@ -2919,39 +2955,31 @@ app.get('/api/manual-holdings/:id/lot-chart', (req, res) => {
     values.push(round2(qty * p.close * rate));
   }
 
-  res.json(downsampleSeries(dates, values));
+  return downsampleSeries(dates, values);
 });
 
-app.get('/api/stock/:stockId/position-chart', (req, res) => {
+computed('/api/stock/:stockId/position-chart', (req) => {
   const db = getDb();
   const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(req.params.stockId);
-  if (!stock) return res.status(404).json({ error: 'Stock not found' });
+  if (!stock) return refuse(404, { error: 'Stock not found' });
 
-  const prices = db.prepare(
-    `SELECT date, close, currency FROM stock_prices
-     WHERE stock_id = ? AND close IS NOT NULL
-     ORDER BY date`
-  ).all(stock.id);
+  const prices = pricesOf(db, 'stock').get(stock.id);
   const transactions = db.prepare('SELECT * FROM transactions WHERE stock_id = ?').all(stock.id);
   const mode = ['open', 'sold'].includes(req.query.mode) ? req.query.mode : 'all';
   const scopedTransactions = scopedPositionTransactions(transactions, mode);
   const { globalRates, historicalRates } = loadExchangeRates(db);
 
-  res.json(buildPositionChartSeries(prices, scopedTransactions, (p, day) => (
+  return buildPositionChartSeries(prices, scopedTransactions, (p, day) => (
     getRateOnDate(p.currency || stock.currency || 'EUR', day, globalRates, historicalRates)
-  )));
+  ));
 });
 
-app.get('/api/manual-holdings/:id/position-chart', (req, res) => {
+computed('/api/manual-holdings/:id/position-chart', (req) => {
   const db = getDb();
   const holding = db.prepare('SELECT * FROM manual_holdings WHERE id = ?').get(req.params.id);
-  if (!holding) return res.status(404).json({ error: 'Holding not found' });
+  if (!holding) return refuse(404, { error: 'Holding not found' });
 
-  const prices = db.prepare(
-    `SELECT date, close, currency FROM manual_holding_prices
-     WHERE manual_holding_id = ? AND close IS NOT NULL
-     ORDER BY date`
-  ).all(holding.id);
+  const prices = pricesOf(db, 'manual').get(holding.id);
   const from = (holding.purchase_date || '').split('T')[0];
   const qty = Number(holding.quantity) || 0;
   const cost = Number(holding.cost_basis_eur) || 0;
@@ -2960,13 +2988,13 @@ app.get('/api/manual-holdings/:id/position-chart', (req, res) => {
     : [];
   const { globalRates, historicalRates } = loadExchangeRates(db);
 
-  res.json(buildPositionChartSeries(prices, synthetic, (p, day) => (
+  return buildPositionChartSeries(prices, synthetic, (p, day) => (
     getRateOnDate(p.currency || holding.currency || 'EUR', day, globalRates, historicalRates)
-  )));
+  ));
 });
 
 // ─── Cash movements ──────────────────────────────────────────────────
-app.get('/api/cash-movements', (_req, res) => {
+computed('/api/cash-movements', () => {
   const db = getDb();
   const movements = db.prepare('SELECT * FROM cash_movements ORDER BY date DESC').all();
 
@@ -2977,7 +3005,7 @@ app.get('/api/cash-movements', (_req, res) => {
     .filter((m) => m.type === 'withdrawal')
     .reduce((s, m) => s + Math.abs(m.amount), 0);
 
-  res.json({
+  return {
     movements: movements.map((m) => ({
       id: m.id,
       date: m.date,
@@ -2995,7 +3023,7 @@ app.get('/api/cash-movements', (_req, res) => {
       net_deposits: Math.round((totalDeposits - totalWithdrawals) * 100) / 100,
       count: movements.length,
     },
-  });
+  };
 });
 
 // ─── Upload account statement ────────────────────────────────────────
@@ -3058,10 +3086,10 @@ app.post('/api/purge-database', (_req, res) => {
 });
 
 // ─── Time Travel ─────────────────────────────────────────────────────
-app.get('/api/time-travel', (req, res) => {
+computed('/api/time-travel', (req) => {
   const { date } = req.query;
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return res.status(400).json({ error: 'Invalid date. Use YYYY-MM-DD format.' });
+    return refuse(400, { error: 'Invalid date. Use YYYY-MM-DD format.' });
   }
   // Optional baseline for period change: holdings are compared with their value
   // at the close of `from`, net of buys and sells in between.
@@ -3072,7 +3100,7 @@ app.get('/api/time-travel', (req, res) => {
   const db = getDb();
   const includeManual = includeOtherBrokers(req);
 
-  const allTransactions = db.prepare('SELECT * FROM transactions ORDER BY date').all();
+  const allTransactions = allTransactionsOf(db);
   const transactions = allTransactions.filter((t) => (t.date || '').split('T')[0] <= date);
 
   const holdingsMap = {};
@@ -3095,19 +3123,21 @@ app.get('/api/time-travel', (req, res) => {
     : [];
 
   if (!activeStockIds.length && !manualHoldings.length) {
-    return res.json({
+    return {
       date,
       from,
       total_value_eur: 0,
       daily_change_eur: 0,
       daily_change_pct: 0,
       holdings: [],
-    });
+    };
   }
 
   const { globalRates, historicalRates } = loadExchangeRates(db);
   const getRate = (currency, targetDate) => getRateOnDate(currency, targetDate, globalRates, historicalRates);
-  const stockRate = buildStockRateResolver(allTransactions, globalRates, historicalRates);
+  const stockRate = answers.memo(db, 'stock-rates', () => (
+    buildStockRateResolver(allTransactions, globalRates, historicalRates)
+  ));
 
   const periodChange = (valueEur, fromValueEur, flowEur) => {
     if (!from || valueEur == null || fromValueEur == null) return { eur: null, pct: null };
@@ -3116,12 +3146,6 @@ app.get('/api/time-travel', (req, res) => {
     return { eur: round2(gain), pct: base > 0 ? round2((gain / base) * 100) : null };
   };
   const pctOf = (gain, base) => (base > 0 ? round2((gain / base) * 100) : null);
-  const priceRowOn = db.prepare(
-    `SELECT * FROM stock_prices
-     WHERE stock_id = ? AND substr(date, 1, 10) <= ?
-     ORDER BY substr(date, 1, 10) DESC, date DESC
-     LIMIT 1`
-  );
 
   const holdingsList = [];
   let totalValueEur = 0;
@@ -3129,11 +3153,11 @@ app.get('/api/time-travel', (req, res) => {
   let totalPrevValueEur = 0;
 
   for (const stockId of activeStockIds) {
-    const stock = db.prepare('SELECT * FROM stocks WHERE id = ?').get(stockId);
+    const stock = statement(db, 'SELECT * FROM stocks WHERE id = ?').get(stockId);
     if (!stock) continue;
 
     const qty = Math.max(0, holdingsMap[stockId]);
-    const priceRow = priceRowOn.get(stockId, date);
+    const priceRow = getStockPriceOnDate(db, stockId, date);
 
     let prevPriceRow = null;
     if (priceRow) {
@@ -3163,7 +3187,7 @@ app.get('/api/time-travel', (req, res) => {
     let sold = null;
     let priceChangePct = null;
     if (from) {
-      const fromRow = priceRowOn.get(stockId, from);
+      const fromRow = getStockPriceOnDate(db, stockId, from);
       const fromShareEur = fromRow?.close != null
         ? fromRow.close * stockRate(stockId, fromRow.currency || currency, from)
         : null;
@@ -3199,7 +3223,7 @@ app.get('/api/time-travel', (req, res) => {
     holdingsList.push({
       id: stock.id,
       is_manual: false,
-      broker: brokerOfStock(stock),
+      broker: brokerOfStock(db, stock),
       name: stock.name,
       symbol: stock.symbol,
       isin: stock.isin,
@@ -3299,25 +3323,107 @@ app.get('/api/time-travel', (req, res) => {
 
   holdingsList.sort((a, b) => (b.total_value_eur || 0) - (a.total_value_eur || 0));
 
-  res.json({
+  return {
     date,
     from,
     total_value_eur: round2(totalValueEur),
     daily_change_eur: totalPrevValueEur > 0 ? round2(totalDailyChangeEur) : 0,
     daily_change_pct: totalPrevValueEur > 0 ? round2((totalDailyChangeEur / totalPrevValueEur) * 100) : 0,
     holdings: holdingsList,
-  });
+  };
 });
 
 // ─── Time Travel date range ─────────────────────────────────────────
-app.get('/api/time-travel/range', (_req, res) => {
+computed('/api/time-travel/range', () => {
   const db = getDb();
   const earliest = db.prepare('SELECT MIN(date) as min_date FROM transactions').get();
   const latest = db.prepare('SELECT MAX(date) as max_date FROM stock_prices').get();
-  res.json({
+  return {
     min_date: earliest?.min_date?.split('T')[0] || null,
     max_date: latest?.max_date?.split('T')[0] || null,
+  };
+});
+
+// ─── Several answers at once ─────────────────────────────────────────
+// Opening the app needs a dozen answers. One request brings them all, each
+// under the address it also has on its own, so a phone pays for one round
+// trip instead of three in a row.
+const MAX_SPANS = 40;
+const SPAN = /^(\d{4}-\d{2}-\d{2})(?::(\d{4}-\d{2}-\d{2}))?$/;
+
+const brokersQuery = (req) => ({ includeOtherBrokers: includeOtherBrokers(req) ? '1' : '0' });
+
+// Joins finished answers without parsing them: { key: answer, … }.
+function joinAnswers(entries) {
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${entry.body.plain}`).join(',')}}`;
+}
+
+function snapshotAnswers(req, spans) {
+  const wanted = [...new Set(String(spans || '').split(','))].filter((span) => SPAN.test(span)).slice(0, MAX_SPANS);
+  return wanted.map((span) => {
+    const [, date, from] = span.match(SPAN);
+    return [span, answerOf('/api/time-travel', { query: { date, ...(from ? { from } : {}), ...brokersQuery(req) } })];
   });
+}
+
+function bundleFor(req) {
+  const brokers = brokersQuery(req);
+  const build = appBuild();
+  const parts = [];
+  for (const [route, query] of [
+    ['/api/exchange-rates'],
+    ['/api/portfolio-valuation-history', brokers],
+    ['/api/holdings', brokers],
+    ['/api/manual-holdings'],
+    ['/api/performance', brokers],
+    ['/api/capital-gains'],
+    ['/api/plan', brokers],
+    ['/api/gmail/status'],
+    ['/api/saxo/status'],
+  ]) {
+    // One part that fails leaves the others standing.
+    try {
+      const entry = answerOf(route, { query });
+      if (entry.status === 200) parts.push([route, entry]);
+    } catch (err) {
+      console.error(`[Bundle] ${route} failed:`, err.message);
+    }
+  }
+  const version = crypto.createHash('sha1')
+    .update([build, brokers.includeOtherBrokers, ...parts.map(([route, entry]) => `${route}=${entry.body.version}`)].join('|'))
+    .digest('base64url').slice(0, 20);
+  return { version, build, brokers, parts };
+}
+
+function bundleJson(req, { version, build, brokers, parts }) {
+  return `{"version":${JSON.stringify(version)},"build":${JSON.stringify(build)},`
+    + `"other_brokers":${brokers.includeOtherBrokers === '1'},"parts":${joinAnswers(parts)},`
+    + `"snapshots":${joinAnswers(snapshotAnswers(req, req.query.spans))}}`;
+}
+
+// Two of these can be on their way at once, one with new prices: this tells
+// the app which one is newer (applyBundle in js/08-data.js).
+const markTime = (res) => res.set('X-Answer-Time', String(Date.now()));
+
+app.get('/api/bootstrap', (req, res, next) => {
+  try {
+    markTime(res);
+    const bundle = bundleFor(req);
+    const key = `bundle|${bundle.version}|${req.query.spans || ''}`;
+    answers.send(req, res, answers.answer(key, () => bundleJson(req, bundle), { asText: true }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// The positions on several days, or over several periods: ?spans=day:from,…
+app.get('/api/time-travel/batch', (req, res, next) => {
+  try {
+    const key = `snapshots|${includeOtherBrokers(req)}|${req.query.spans || ''}`;
+    answers.send(req, res, answers.answer(key, () => `{"snapshots":${joinAnswers(snapshotAnswers(req, req.query.spans))}}`, { asText: true }));
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ─── Start ───────────────────────────────────────────────────────────
@@ -3325,6 +3431,8 @@ initDb();
 app.listen(config.PORT, config.HOST, () => {
   console.log(`DEGIRO Portfolio running on http://${config.HOST}:${config.PORT}`);
   startHourlyLiveRefreshJob();
+  // Loaded now rather than while the first visitor waits for prices.
+  getYahoo().catch((err) => console.error('[Yahoo] Could not load:', err.message));
   setInterval(saxoJob, SAXO_KEEPALIVE_MS).unref();
   setTimeout(saxoJob, 5000).unref();
   notifierLib.createNotifier({

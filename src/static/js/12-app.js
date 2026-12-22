@@ -23,6 +23,8 @@
   function bindEvents() {
     document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => setView(btn.dataset.view));
+      // The page behind it is drawn while the finger is still down.
+      btn.addEventListener('pointerdown', () => renderPage(btn.dataset.view), { passive: true });
     });
     $('menu-btn').addEventListener('click', () => {
       setSidebarOpen(!$('sidebar').classList.contains('open'));
@@ -68,16 +70,7 @@
       if (chip) openSettings(chip.dataset.brokerOpen);
     });
     $('hide-amounts-btn').addEventListener('click', () => setHideAmounts(!state.hideAmounts));
-    $('include-other-brokers').addEventListener('change', async (e) => {
-      state.includeOtherBrokers = e.target.checked;
-      localStorage.setItem('includeOtherBrokers', String(state.includeOtherBrokers));
-      await Promise.all([
-        loadPortfolioSummary(),
-        loadPortfolioValuationChart(),
-        loadHoldings(),
-        loadPerformance(),
-      ]);
-    });
+    $('include-other-brokers').addEventListener('change', (e) => setIncludeOtherBrokers(e.target.checked));
     bindHistoryEvents();
     $('chart-range-selector').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-range]');
@@ -113,7 +106,7 @@
       if (e.target.closest('[data-sheet-tax]')) {
         closePerformanceOverlay();
         setView('tax');
-        window.scrollTo({ top: 0 });
+        scrollToTop();
       }
     });
     $('performance-overlay').addEventListener('click', (e) => {
@@ -166,6 +159,16 @@
     $('positions-list').addEventListener('click', (e) => {
       openRow(e);
     });
+    // Fetched while the finger is still down.
+    $('view-portfolio').addEventListener('pointerdown', (e) => {
+      const row = e.target.closest('[data-perf-key]');
+      if (row) prefetchPosition(row.dataset.perfKey);
+    }, { passive: true });
+    $('position-lots').addEventListener('pointerdown', (e) => {
+      const lot = e.target.closest('[data-lot-id]');
+      if (lot) prefetchLot(lot.dataset.lotId);
+    }, { passive: true });
+
     $('positions-sold').addEventListener('click', (e) => {
       if (openRow(e)) return;
       if (e.target.closest('[data-sold-toggle]')) {
@@ -271,10 +274,6 @@
     bindTextSize();
     syncHideAmountsControls();
     bindEvents();
-    // The mailbox status decides whether Scan mail shows, also before Settings opens.
-    loadGmailStatus();
-    // Saxo connected: the Buy page sends you there instead of to DEGIRO.
-    loadSaxoStatus();
     bindTaxEvents();
     bindPlanEvents();
     bindNotifyEvents();
@@ -284,42 +283,26 @@
     bindSheetSwipes();
     renderHoldingChangeMode();
     renderLotRangeButtons();
-    startServerChecks();
-    // The charts draw their labels once DM Sans is in, not in a fallback face.
-    document.fonts?.ready?.then(() => applyThemeToChart());
+    $('include-other-brokers').checked = savedBrokersChoice() ?? state.includeOtherBrokers;
+    // Labels a chart drew before DM Sans was in are drawn again.
+    document.fonts?.addEventListener?.('loadingdone', () => applyThemeToChart());
     restoreLastView();
     window.addEventListener('hashchange', openFromHash);
 
-    initIncludeOtherBrokers();
-    const [cachedSummary, cachedChart] = await Promise.all([
-      loadPortfolioSummary({ fromCache: true }),
-      loadPortfolioValuationChart({ fromCache: true }),
-      loadHoldings({ fromCache: true }),
-      loadPerformance({ fromCache: true }),
-      loadCapitalGains({ fromCache: true }),
-    ]);
-    const hydrated = Boolean(cachedSummary || cachedChart);
-    if (hydrated) {
-      state.hasData = true;
-      updateEmptyState();
-      setLoading('', false);
-    }
-
-    const online = await checkServerStatus();
-    if (!online) {
-      setLoading('', false);
-      return;
-    }
-
-    await fetchServerConfig();
-    initIncludeOtherBrokers();
-    await loadUserPreferences();
-    if (!hydrated) setLoading('Loading holdings, summary, and history…', true);
-
-    await Promise.all([reloadAllData(), loadGmailStatus()]);
-    setLoading('', false);
-    state.initialized = true;
-
+    // Straight to the last known numbers when this device may show them
+    // (static/auth.js); everything new waits for the sign-in.
+    const { mayShowCache, ready } = window.portfolioAuth;
+    if (await mayShowCache && applyCachedBundle()) setLoading('', false);
+    await ready;
+    if (!loaded.version && applyCachedBundle()) setLoading('', false);
+    startServerChecks();
     openFromHash();
-    await refreshLivePrices();
+
+    // Prices from Yahoo take a while: asked for now, with everything that
+    // follows from them in the same answer, not after the rest is in.
+    const prices = refreshLivePrices();
+    state.initialized = await loadEverything();
+    setLoading('', false);
+    await prices;
+    idle(() => registerWorker().catch((err) => console.error('No service worker', err)));
   }

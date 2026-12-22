@@ -81,24 +81,25 @@ async function fetchManualHoldingPrices(manualHolding) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
-      let count = 0;
-      for (const q of result.quotes) {
-        if (q.close == null) continue;
-        const dateStr = q.date.toISOString().split('T')[0];
-
-        const existing = db.prepare(
-          'SELECT id FROM manual_holding_prices WHERE manual_holding_id = ? AND date = ?'
-        ).get(manualHolding.id, dateStr);
-
-        if (!existing) {
+      const existing = db.prepare(
+        'SELECT id FROM manual_holding_prices WHERE manual_holding_id = ? AND date = ?'
+      );
+      // One transaction: years of prices are one write, not one per day.
+      const count = db.transaction((quotes) => {
+        let added = 0;
+        for (const q of quotes) {
+          if (q.close == null) continue;
+          const dateStr = q.date.toISOString().split('T')[0];
+          if (existing.get(manualHolding.id, dateStr)) continue;
           insert.run(
             manualHolding.id, dateStr,
             q.open, q.high, q.low, q.close,
             q.volume || 0, actualCurrency
           );
-          count++;
+          added++;
         }
-      }
+        return added;
+      })(result.quotes);
 
       if (actualCurrency && actualCurrency !== manualHolding.currency) {
         db.prepare('UPDATE manual_holdings SET currency = ? WHERE id = ?').run(actualCurrency, manualHolding.id);
@@ -443,6 +444,7 @@ async function fetchLiveQuote(ticker) {
 }
 
 module.exports = {
+  getYahoo,
   fetchStockPrices,
   fetchManualHoldingPrices,
   fetchIndexPrices,

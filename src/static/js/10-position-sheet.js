@@ -74,11 +74,11 @@
     const change = lot
       ? { eur: lot.gain_eur, pct: lot.gain_pct, horizon: lot.sell_date ? `${formatDay(lot.date)} → ${formatDay(lot.sell_date)}` : `since ${formatDay(lot.date)}` }
       : sheetChange(holding);
-    $('position-hero').innerHTML = summaryHtml({
+    setHtml($('position-hero'), summaryHtml({
       label: lot ? (lot.sell_date ? 'Purchase, sold for' : 'Purchase, worth now') : (closed ? 'Sold for' : 'Value'),
       value: (lot ? lot.value_eur : holding.value_eur) ?? 0,
       change: change.eur != null || change.pending ? change : null,
-    });
+    }));
   }
 
   function lotPurchaseCosts(lot) {
@@ -105,6 +105,12 @@
   }
 
   function renderPositionSheet() {
+    renderPositionTop();
+    renderPositionRest();
+  }
+
+  // What is in view as the sheet comes up: name, value and key figures.
+  function renderPositionTop() {
     const holding = findHolding(state.selectedHoldingKey);
     if (!holding) return;
     const closed = holding.kind === 'closed';
@@ -124,9 +130,16 @@
     renderPositionHero();
 
     $('lot-detail-meta').innerHTML = lot ? lotDetailHtml(holding, lot) : positionStatsHtml(holding);
+    $('lot-legend-buys').hidden = Boolean(lot) || !(holding.lots || []).length;
+  }
+
+  // Under it: tax and every purchase.
+  function renderPositionRest() {
+    const holding = findHolding(state.selectedHoldingKey);
+    if (!holding) return;
+    const lot = state.selectedLotId ? findLot(state.selectedLotId)?.lot : null;
     renderPositionTax(lot ? null : holding);
     renderPositionLots(holding);
-    $('lot-legend-buys').hidden = Boolean(lot) || !(holding.lots || []).length;
   }
 
   // ── Tax, from the position: what selling would cost, and what selling did. ──
@@ -322,40 +335,98 @@
       </div>`;
   }
 
-  async function loadLotChart(holding, lot) {
-    // The chart on screen stays until the new one is here, then morphs into it.
-    if (!holding || !lot?.date) return;
-    const lotId = lot.id;
+  // ── The chart's data: kept once it was here, and fetched ahead for the
+  // positions you own (warmPositions) and the row under your finger.
+  function lotChartUrl(holding, lot) {
     const owner = lot.owner || holding;
+    const params = new URLSearchParams({ qty: String(lot.remaining_qty), from: lot.date });
+    if (lot.sell_date) params.set('to', lot.sell_date);
+    return `/api/${owner.is_manual ? 'manual-holdings' : 'stock'}/${owner.id}/lot-chart?${params}`;
+  }
+
+  function positionChartUrl(holding) {
+    return holding.is_manual
+      ? `/api/manual-holdings/${holding.id}/position-chart`
+      : `/api/stock/${holding.id}/position-chart?mode=${holding.kind === 'closed' ? 'sold' : 'open'}`;
+  }
+
+  const positionChartUrls = (holding) => (holding.members || [holding]).map(positionChartUrl);
+
+  let warmingPositions = false;
+
+  // One after the other, so nothing you tap has to wait for these.
+  async function warmPositions() {
+    if (warmingPositions || navigator.connection?.saveData) return;
+    warmingPositions = true;
     try {
-      const path = owner.is_manual
-        ? `/api/manual-holdings/${owner.id}/lot-chart`
-        : `/api/stock/${owner.id}/lot-chart`;
-      const params = new URLSearchParams({ qty: String(lot.remaining_qty), from: lot.date });
-      if (lot.sell_date) params.set('to', lot.sell_date);
-      const resp = await fetch(`${path}?${params}`);
-      const data = await resp.json();
-      if (state.selectedLotId !== lotId) return;
-      state.lotChartData = {
-        dates: data.dates || [],
-        values: data.values || [],
-        cost: lot.cost_eur,
-        mode: 'lot',
-      };
+      for (const holding of state.performanceHoldings.filter((h) => h.kind !== 'closed')) {
+        const url = positionChartUrl(holding);
+        if (!answerHere(url)) await ask(url);
+      }
+    } catch { /* asked again when a position opens */ }
+    warmingPositions = false;
+  }
+
+  function prefetchPosition(key) {
+    const holding = findHolding(key);
+    if (holding) prefetch(positionChartUrls(holding));
+  }
+
+  function prefetchLot(lotId) {
+    const found = findLot(lotId);
+    if (found) prefetch([lotChartUrl(found.holding, found.lot)]);
+  }
+
+  // Shows what is here at once, then what the server has now. stillWanted():
+  // the sheet may have moved on to another purchase in between.
+  async function loadChart(urls, build, stillWanted) {
+    const show = () => {
+      const answers = urls.map(answerHere);
+      const before = state.lotChartData;
+      if (before?.answers.length === answers.length && before.answers.every((answer, i) => answer === answers[i])) return;
+      state.lotChartData = { ...build(answers), answers };
       renderLotRangeButtons();
-      startChartReveal(lotChart);
+      if (!state.selectedLotId) renderPositionHero();
+      // A chart that is there from the start does not fade in as well.
+      if (before || state.lotChartLoading) startChartReveal(lotChart);
       lotChart.draw();
+    };
+    if (urls.every(answerHere)) show();
+    if (urls.every(isCurrent)) return;
+    const request = {};
+    state.lotChartLoading = request;
+    syncLotChartLoading();
+    try {
+      await Promise.all(urls.map(ask));
+      if (stillWanted()) show();
     } catch (err) {
-      console.error('Failed to load lot chart', err);
+      console.error('Failed to load the chart', err);
+    } finally {
+      if (state.lotChartLoading === request) state.lotChartLoading = null;
+      syncLotChartLoading();
     }
   }
 
-  async function fetchPositionSeries(holding) {
-    const path = holding.is_manual
-      ? `/api/manual-holdings/${holding.id}/position-chart`
-      : `/api/stock/${holding.id}/position-chart?mode=${holding.kind === 'closed' ? 'sold' : 'open'}`;
-    const data = await (await fetch(path)).json();
-    return { dates: data.dates || [], values: data.values || [], costs: data.costs || [] };
+  function loadLotChart(holding, lot) {
+    // The chart on screen stays until the new one is here, then morphs into it.
+    if (!holding || !lot?.date) return Promise.resolve();
+    return loadChart(
+      [lotChartUrl(holding, lot)],
+      ([data]) => ({ dates: data.dates || [], values: data.values || [], cost: lot.cost_eur, mode: 'lot' }),
+      () => state.selectedLotId === lot.id,
+    );
+  }
+
+  function loadPositionChart(holding) {
+    return loadChart(
+      positionChartUrls(holding),
+      (answers) => ({
+        ...sumSeries(answers.map((data) => ({ dates: data.dates || [], values: data.values || [], costs: data.costs || [] }))),
+        mode: 'position',
+        buys: (holding.lots || []).map((lot) => ({ date: lot.date, id: lot.id })),
+      }),
+      () => state.selectedHoldingKey === holding.key && !state.selectedLotId,
+    );
   }
 
   // A fund held at two brokers charts as one line: both series added up,
@@ -390,51 +461,26 @@
     $('lot-chart-wrap')?.classList.toggle('is-loading', !state.lotChartData && Boolean(state.lotChartLoading));
   }
 
-  async function loadPositionChart(holding) {
-    if (!holding) return;
-    const key = holding.key;
-    state.lotChartLoading = key;
-    syncLotChartLoading();
-    try {
-      const series = sumSeries(await Promise.all((holding.members || [holding]).map(fetchPositionSeries)));
-      if (state.selectedHoldingKey !== key || state.selectedLotId) return;
-      state.lotChartData = {
-        ...series,
-        mode: 'position',
-        buys: (holding.lots || []).map((lot) => ({ date: lot.date, id: lot.id })),
-      };
-      renderLotRangeButtons();
-      renderPositionHero();
-      startChartReveal(lotChart);
-      lotChart.draw();
-    } catch (err) {
-      console.error('Failed to load position chart', err);
-    } finally {
-      if (state.lotChartLoading === key) state.lotChartLoading = null;
-      syncLotChartLoading();
-    }
-  }
-
   function isCompactView() {
     return window.matchMedia('(max-width: 860px)').matches;
   }
 
-  async function selectLot(lotId) {
+  function selectLot(lotId) {
     const found = findLot(lotId);
     if (!found) return;
     state.selectedLotId = lotId;
     if (!state.selectedHoldingKey) state.selectedHoldingKey = found.holding.key;
     renderPositionSheet();
-    await loadLotChart(found.holding, found.lot);
+    loadLotChart(found.holding, found.lot);
   }
 
-  async function selectPosition(key) {
+  function selectPosition(key) {
     const holding = findHolding(key);
     if (!holding) return;
     state.selectedHoldingKey = key;
     state.selectedLotId = null;
     renderPositionSheet();
-    await loadPositionChart(holding);
+    loadPositionChart(holding);
   }
 
   // On phones the detail is a bottom sheet that slides up over a dimmed page
@@ -463,34 +509,33 @@
   }
 
   function animateSheetIn(sheet, overlay) {
-    if (!sheetMotionAllowed()) return;
-    overlay.animate(backdropFrames(overlay), { duration: 320, easing: 'ease-out' });
+    if (!sheetMotionAllowed()) return null;
+    overlay.animate(backdropFrames(overlay), { duration: 160, easing: 'ease-out' });
     if (isCompactView()) {
-      sheet.animate(
+      return sheet.animate(
         [{ transform: `translateY(${sheetTravel(sheet)}px)` }, { transform: 'translateY(0)' }],
-        { duration: 460, easing: SHEET_EASE },
-      );
-    } else {
-      sheet.animate(
-        [{ opacity: 0, transform: 'translateY(14px) scale(0.985)' }, { opacity: 1, transform: 'none' }],
-        { duration: 320, easing: SHEET_EASE },
+        { duration: 200, easing: SHEET_EASE },
       );
     }
+    return sheet.animate(
+      [{ opacity: 0, transform: 'translateY(14px) scale(0.985)' }, { opacity: 1, transform: 'none' }],
+      { duration: 160, easing: SHEET_EASE },
+    );
   }
 
   function animateSheetOut(sheet, overlay, dragOffset = 0) {
     if (!sheetMotionAllowed()) return null;
-    overlay.animate(backdropFrames(overlay).reverse(), { duration: 280, easing: 'ease-in', fill: 'forwards' });
+    overlay.animate(backdropFrames(overlay).reverse(), { duration: 110, easing: 'ease-in', fill: 'forwards' });
     if (isCompactView()) {
       // A swipe hands over at its offset and keeps its speed.
       return sheet.animate(
         [{ transform: `translateY(${dragOffset}px)` }, { transform: `translateY(${sheetTravel(sheet) + dragOffset}px)` }],
-        { duration: dragOffset ? 240 : 320, easing: dragOffset ? 'cubic-bezier(0.2, 0.6, 0.4, 1)' : 'cubic-bezier(0.4, 0, 0.8, 0.6)', fill: 'forwards' },
+        { duration: 110, easing: dragOffset ? 'cubic-bezier(0.2, 0.6, 0.4, 1)' : 'cubic-bezier(0.4, 0, 0.8, 0.6)', fill: 'forwards' },
       );
     }
     return sheet.animate(
       [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(0.985)' }],
-      { duration: 180, easing: 'ease-in', fill: 'forwards' },
+      { duration: 90, easing: 'ease-in', fill: 'forwards' },
     );
   }
 
@@ -519,7 +564,7 @@
       overlay.getAnimations().forEach((anim) => anim.cancel());
       sheet.style.transform = '';
       sheet.style.transition = '';
-      overlay.classList.remove('show', 'is-preparing', 'is-ready');
+      overlay.classList.remove('show');
       overlay.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('performance-overlay-open');
       document.querySelector('.app').inert = false;
@@ -527,6 +572,8 @@
       state.selectedLotId = null;
       state.positionContext = null;
       state.lotChartData = null;
+      $('position-tax').innerHTML = '';
+      $('position-lots').innerHTML = '';
       requestAnimationFrame(() => trigger?.focus?.({ preventScroll: true }));
     };
 
@@ -597,7 +644,7 @@
         dismiss(dy, sheet);
         return;
       }
-      sheet.style.transition = 'translate 280ms var(--motion-spring)';
+      sheet.style.transition = 'translate 160ms var(--motion-spring)';
       sheet.style.translate = '';
     };
     container.addEventListener('touchend', end);
@@ -640,12 +687,8 @@
   }
 
   async function openHoldingPerformance(key, trigger = null) {
-    let holding = findHolding(key);
-    if (!holding && !key.startsWith('g:')) {
-      await loadPerformance();
-      holding = findHolding(key);
-    }
-    if (!holding) return;
+    if (!findHolding(key)) await loadEverything();
+    if (!findHolding(key)) return;
     finishSheetClose();
 
     const row = state.positionRows?.get(key);
@@ -657,53 +700,49 @@
     state.perfOverlayOpen = true;
     const overlay = $('performance-overlay');
     const sheet = $('performance-overlay-sheet');
-    overlay.classList.remove('is-ready');
-    overlay.classList.add('show', 'is-preparing');
+    overlay.classList.add('show');
     overlay.setAttribute('aria-hidden', 'false');
-    overlay.scrollTop = 0;
-    sheet.querySelector('.panel-body').scrollTop = 0;
     document.body.classList.add('performance-overlay-open');
-    document.querySelector('.app').inert = true;
     const historyState = history.state && typeof history.state === 'object' ? history.state : {};
     history.pushState({ ...historyState, performanceOverlay: true }, '');
     state.perfOverlayHistoryEntry = true;
 
+    // Moving within the tap itself: the next frame already shows the sheet
+    // coming up. Its chart and purchases, still under the edge of the screen
+    // then, are filled in right after.
     state.lotChartData = null;
     lotChart.reset();
-    const selection = selectPosition(key);
-    requestAnimationFrame(() => {
-      if (!state.perfOverlayOpen) return;
-      lotChart.draw();
-      requestAnimationFrame(() => {
-        if (!state.perfOverlayOpen) return;
-        overlay.classList.remove('is-preparing');
-        overlay.classList.add('is-ready');
-        animateSheetIn(sheet, overlay);
-        sheet.focus({ preventScroll: true });
-        lotChart.draw();
-      });
+    state.selectedHoldingKey = key;
+    state.selectedLotId = null;
+    renderPositionTop();
+    afterFrame(() => {
+      if (!state.perfOverlayOpen || state.selectedHoldingKey !== key || state.selectedLotId) return;
+      renderPositionRest();
+      loadPositionChart(findHolding(key));
     });
-    await selection;
-    if (state.perfOverlayOpen) requestAnimationFrame(() => lotChart.draw());
+    overlay.scrollTop = 0;
+    sheet.querySelector('.panel-body').scrollTop = 0;
+    const settled = () => {
+      if (!state.perfOverlayOpen) return;
+      document.querySelector('.app').inert = true;
+      sheet.focus({ preventScroll: true });
+    };
+    const motion = animateSheetIn(sheet, overlay);
+    if (motion) motion.finished.then(settled, () => {});
+    else settled();
   }
 
-  async function loadPerformance({ fromCache = false } = {}) {
-    try {
-      const url = `/api/performance${otherBrokersQueryParam()}`;
-      const data = fromCache ? readCache(url) : await fetchJson(url);
-      if (!data) return;
-      state.performanceHoldings = data.holdings || [];
-      lotChart.init();
-      renderPositions();
-      renderPlan();
-      if (!state.perfOverlayOpen) return;
-      if (!findHolding(state.selectedHoldingKey)) {
-        closePerformanceOverlay();
-        return;
-      }
-      if (state.selectedLotId && !findLot(state.selectedLotId)) state.selectedLotId = null;
-      renderPositionSheet();
-    } catch (err) {
-      console.error('Failed to load performance', err);
+  // New data while a position is open: its figures and chart follow.
+  function syncPositionSheet() {
+    if (!state.perfOverlayOpen) return;
+    const holding = findHolding(state.selectedHoldingKey);
+    if (!holding) {
+      closePerformanceOverlay();
+      return;
     }
+    const lot = state.selectedLotId ? findLot(state.selectedLotId) : null;
+    if (!lot) state.selectedLotId = null;
+    renderPositionSheet();
+    if (lot) loadLotChart(lot.holding, lot.lot);
+    else loadPositionChart(holding);
   }

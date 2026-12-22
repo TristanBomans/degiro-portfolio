@@ -9,10 +9,28 @@
     return -1;
   }
 
-  function graphWindow() {
+  // Windows of the history on screen, each worked out once. The same window
+  // is the same object, so what is drawn from it knows it did not change.
+  const graphWindows = { data: null, byKey: new Map() };
+
+  function graphWindow(range = state.selectedChartRange, offset = state.chartRangeOffset) {
     const data = state.latestPortfolioHistoryData;
+    if (graphWindows.data !== data) {
+      graphWindows.data = data;
+      graphWindows.byKey.clear();
+    }
+    const key = `${range}${offset}`;
+    let win = graphWindows.byKey.get(key);
+    if (!win) {
+      win = workOutWindow(data, range, offset);
+      graphWindows.byKey.set(key, win);
+    }
+    return win;
+  }
+
+  function workOutWindow(data, range, offset) {
     const dates = data?.dates || [];
-    const bounds = getChartWindowBounds(state.selectedChartRange, dates, state.chartRangeOffset);
+    const bounds = getChartWindowBounds(range, dates, offset);
     let startIdx = dates.findIndex((d) => d >= (bounds.chartStart || bounds.start));
     if (startIdx === -1) startIdx = 0;
     let endIdx = lastIndexWhere(dates, (d) => d <= bounds.end);
@@ -39,7 +57,7 @@
       baselineIdx,
       hasBaseline: baselineIdx >= 0,
       canPrev: bounds.shiftable && dates.length > 0 && bounds.start > dates[0],
-      canNext: bounds.shiftable && state.chartRangeOffset < 0,
+      canNext: bounds.shiftable && offset < 0,
     };
   }
 
@@ -84,16 +102,20 @@
     return RANGE_HORIZON[state.selectedChartRange] || win.label;
   }
 
-  function nearestHistoryDate(targetDate, dates = graphDates()) {
+  // The day closest to a date, between two positions in the history (the
+  // earlier one when two are as close).
+  function nearestHistoryDate(targetDate, dates = graphDates(), first = 0, last = dates.length - 1) {
     if (!dates.length || !targetDate) return targetDate;
-    if (dates.includes(targetDate)) return targetDate;
-    let nearest = dates[0];
-    let best = Math.abs(parseDayMs(nearest) - parseDayMs(targetDate));
-    for (const d of dates) {
-      const diff = Math.abs(parseDayMs(d) - parseDayMs(targetDate));
-      if (diff < best) { nearest = d; best = diff; }
+    let lo = first;
+    let hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (dates[mid] < targetDate) lo = mid + 1;
+      else hi = mid;
     }
-    return nearest;
+    if (lo > first && dates[lo] !== targetDate
+      && parseDayMs(targetDate) - parseDayMs(dates[lo - 1]) <= Math.abs(parseDayMs(dates[lo]) - parseDayMs(targetDate))) return dates[lo - 1];
+    return dates[lo];
   }
 
   function windowEndDate(win = graphWindow()) {
@@ -109,13 +131,13 @@
     const dates = graphDates();
     if (!date || !dates.length) return;
     const win = graphWindow();
-    const snapped = nearestHistoryDate(date, dates.slice(win.startIdx, win.endIdx + 1));
+    const snapped = nearestHistoryDate(date, dates, win.startIdx, win.endIdx);
     if (snapped === state.selectedHistoryDate && !immediate) return;
     state.selectedHistoryDate = snapped;
     renderGraphHeader();
     renderPeriodPager();
     valuationChart.draw();
-    scheduleGraphSnapshot(immediate);
+    showPositions(immediate);
   }
 
   function setGraphWindow(rangeKey, offset, { remember = true } = {}) {
@@ -126,6 +148,7 @@
     valuationChart.hoverIndex = null;
     startChartReveal(valuationChart);
     selectGraphDate(windowEndDate(), { immediate: true });
+    idle(warmSnapshots);
   }
 
   function shiftGraphPeriod(delta) {
@@ -135,6 +158,7 @@
     valuationChart.hoverIndex = null;
     startChartReveal(valuationChart);
     selectGraphDate(windowEndDate(), { immediate: true });
+    idle(warmSnapshots);
   }
 
   function jumpToGraphDate(date) {
@@ -157,8 +181,8 @@
     const data = state.latestPortfolioHistoryData;
     const idx = data?.dates?.indexOf(state.selectedHistoryDate) ?? -1;
     if (idx < 0) {
-      header.innerHTML = '';
-      $('graph-legend').innerHTML = '';
+      setHtml(header, '');
+      setHtml($('graph-legend'), '');
       return;
     }
     const win = graphWindow();
@@ -177,17 +201,17 @@
     const openPnl = openCost != null ? value - openCost : null;
     const openPct = openCost > 0 ? (openPnl / openCost) * 100 : null;
 
-    header.innerHTML = summaryHtml({
+    setHtml(header, summaryHtml({
       label: 'Portfolio value',
       value,
       change: period ? { ...period, horizon } : null,
-    });
+    }));
     // The blue line is the value above; the legend names what else is drawn
     // (the two lines and the bars of money added) with their figures.
-    $('graph-legend').innerHTML = graphLegendHtml([
+    setHtml($('graph-legend'), graphLegendHtml([
       { kind: 'invested', label: 'Invested', value: invested, eur: investedPnl, pct: investedPct },
       { kind: 'open', label: 'Open', value: openCost, eur: openPnl, pct: openPct },
-    ], periodFlows(idx, win));
+    ], periodFlows(idx, win)));
     setCompactHeader('portfolio', value, period ? { ...period, horizon } : null);
   }
 
@@ -331,9 +355,7 @@
   }
 
   function formatPagerDate(date, withYear = true) {
-    return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}),
-    });
+    return formatDayAs(date, { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) });
   }
 
   function renderPeriodPager() {
@@ -341,86 +363,161 @@
     const label = $('tt-period-label');
     const input = $('tt-date');
     if (!dates.length || !state.selectedHistoryDate) {
-      label.textContent = '—';
+      setText(label, '—');
       return;
     }
     const win = graphWindow();
     const fromDate = win.hasBaseline ? win.baseline.date : dates[win.startIdx];
     const sameYear = fromDate.slice(0, 4) === state.selectedHistoryDate.slice(0, 4);
     if (state.selectedChartRange === 'MONTH' && state.selectedHistoryDate === windowEndDate(win)) {
-      label.textContent = win.label;
+      setText(label, win.label);
     } else if (win.oneDay) {
-      label.textContent = new Date(`${state.selectedHistoryDate}T00:00:00`).toLocaleDateString('en-US', {
-        weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-      });
+      setText(label, formatDayAs(state.selectedHistoryDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }));
     } else {
-      label.textContent = fromDate === state.selectedHistoryDate
+      setText(label, fromDate === state.selectedHistoryDate
         ? formatPagerDate(fromDate)
-        : `${formatPagerDate(fromDate, !sameYear)} – ${formatPagerDate(state.selectedHistoryDate)}`;
+        : `${formatPagerDate(fromDate, !sameYear)} – ${formatPagerDate(state.selectedHistoryDate)}`);
     }
-    input.min = dates[0];
-    input.max = dates[dates.length - 1];
+    if (input.min !== dates[0]) input.min = dates[0];
+    if (input.max !== dates[dates.length - 1]) input.max = dates[dates.length - 1];
     if (input.value !== state.selectedHistoryDate) input.value = state.selectedHistoryDate;
 
     if (state.drill && $('view-portfolio').classList.contains('active')) {
-      $('view-title').textContent = win.label === 'YTD' ? String(win.start.slice(0, 4)) : win.label;
-      $('view-subtitle').textContent = 'Market result and the positions behind it';
+      setText($('view-title'), win.label === 'YTD' ? String(win.start.slice(0, 4)) : win.label);
+      setText($('view-subtitle'), 'Market result and the positions behind it');
     }
+    renderPagerArrows(win);
+  }
 
+  // The arrows only change with the window, not with the day picked in it.
+  let arrowsWindow = null;
+
+  function renderPagerArrows(win) {
+    if (arrowsWindow === win) return;
+    arrowsWindow = win;
     const periodName = { '1D': 'day', '1W': 'week', '1M': 'month', MONTH: 'month', YTD: 'year', '1Y': 'year', '3Y': '3 years', '5Y': '5 years' }[state.selectedChartRange] || 'period';
-    const prev = $('tt-prev');
-    const next = $('tt-next');
-    prev.disabled = !win.canPrev;
-    next.disabled = !win.canNext;
-    prev.hidden = !win.shiftable;
-    next.hidden = !win.shiftable;
-    prev.setAttribute('aria-label', `Previous ${periodName}`);
-    next.setAttribute('aria-label', `Next ${periodName}`);
-    prev.title = `Previous ${periodName}`;
-    next.title = `Next ${periodName}`;
-  }
-
-  let graphSnapshotTimer = null;
-  let graphSnapshotToken = 0;
-
-  // Today and "since purchase" read from data already here; any other day or
-  // period asks the server for a snapshot of that date against its baseline.
-  function scheduleGraphSnapshot(immediate = false) {
-    clearTimeout(graphSnapshotTimer);
-    if (!state.selectedHistoryDate) return;
-    if (positionsSource() !== 'snapshot') {
-      graphSnapshotToken += 1;
-      $('positions-list').classList.remove('is-loading');
-      renderPositions();
-      return;
+    for (const [button, title, enabled] of [
+      [$('tt-prev'), `Previous ${periodName}`, win.canPrev],
+      [$('tt-next'), `Next ${periodName}`, win.canNext],
+    ]) {
+      button.disabled = !enabled;
+      button.hidden = !win.shiftable;
+      button.setAttribute('aria-label', title);
+      button.title = title;
     }
-    graphSnapshotTimer = setTimeout(() => {
-      const win = graphWindow();
-      const idx = graphDates().indexOf(state.selectedHistoryDate);
-      loadTimeTravel(state.selectedHistoryDate, baselineFor(idx, win).date);
-    }, immediate ? 0 : 220);
   }
 
-  async function loadTimeTravel(date, from) {
-    const container = $('positions-list');
-    const token = ++graphSnapshotToken;
-    if (!container.children.length) container.innerHTML = '<div class="muted-empty">Loading positions…</div>';
-    container.classList.add('is-loading');
+  // ─── The positions on a day ────────────────────────────────────────
+  // Today and "since purchase" read from data already here. Any other day or
+  // period is a snapshot from the server: the positions on a day, measured
+  // against the day the period starts from. Snapshots are kept, and the ones
+  // a tap away are fetched ahead (warmSnapshots), so the list is there at
+  // once. One made from older data shows until the new one is in.
+  const MAX_SNAPSHOTS = 200;
+  const snapshots = new Map();
+  let snapshotTimer = null;
+  let snapshotToken = 0;
+
+  const snapshotKey = (span, brokers = state.includeOtherBrokers) => `${brokers ? 1 : 0}|${span}`;
+  const spanOf = (date, from) => (from ? `${date}:${from}` : date);
+
+  function keepSnapshot(key, data, version) {
+    if (!data?.holdings) return;
+    snapshots.delete(key);
+    snapshots.set(key, { data, version });
+    if (snapshots.size > MAX_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value);
+  }
+
+  // Which snapshot the list needs now; null when it reads from other data.
+  function selectedSpan() {
+    if (!state.selectedHistoryDate || !graphDates().length || positionsSource() !== 'snapshot') return null;
+    const idx = graphDates().indexOf(state.selectedHistoryDate);
+    return spanOf(state.selectedHistoryDate, baselineFor(idx).date);
+  }
+
+  // The snapshot a window opens on.
+  function windowSpan(range, offset) {
+    const win = graphWindow(range, offset);
+    if (!graphDates().length) return null;
+    if (offset === 0 && ((range === '1D' && state.holdings.length) || (range === 'MAX' && state.performanceHoldings.length))) return null;
+    return spanOf(windowEndDate(win), baselineFor(win.endIdx, win).date);
+  }
+
+  function showPositions(immediate = false) {
+    clearTimeout(snapshotTimer);
+    if (!state.selectedHistoryDate) return;
+    const list = $('positions-list');
+    const span = selectedSpan();
+    const known = span && snapshots.get(snapshotKey(span));
+    if (!span || known) {
+      snapshotToken += 1;
+      if (known) state.timeTravelData = known.data;
+      list.classList.remove('is-loading');
+      renderPositions();
+      if (!known || known.version === loaded.version) return;
+    }
+    // Scrubbing passes many days on its way to one; only a pause asks.
+    snapshotTimer = setTimeout(() => loadSnapshot(span, Boolean(known)), immediate ? 0 : 80);
+  }
+
+  async function loadSnapshot(span, quiet) {
+    const list = $('positions-list');
+    const token = ++snapshotToken;
+    if (!list.children.length) setHtml(list, '<div class="muted-empty">Loading positions…</div>');
+    if (!quiet) list.classList.add('is-loading');
     try {
-      const params = new URLSearchParams({ date, includeOtherBrokers: state.includeOtherBrokers ? '1' : '0' });
-      if (from) params.set('from', from);
-      const resp = await fetch(`/api/time-travel?${params}`);
-      const data = await resp.json();
-      if (token !== graphSnapshotToken) return;
-      state.timeTravelData = data;
+      await fetchSnapshots([span]);
+      if (token !== snapshotToken) return;
+      const found = snapshots.get(snapshotKey(span));
+      if (!found) throw new Error(`No snapshot for ${span}`);
+      state.timeTravelData = found.data;
       renderPositions();
     } catch (err) {
-      if (token !== graphSnapshotToken) return;
-      container.innerHTML = '<div class="muted-empty">Failed to load snapshot.</div>';
+      if (token !== snapshotToken) return;
+      if (!quiet) setHtml(list, '<div class="muted-empty">Failed to load snapshot.</div>');
       console.error(err);
     } finally {
-      if (token === graphSnapshotToken) container.classList.remove('is-loading');
+      if (token === snapshotToken) list.classList.remove('is-loading');
     }
+  }
+
+  // Snapshots on their way, so a tap on one that is being fetched waits for
+  // that answer instead of asking again.
+  const snapshotRequests = new Map();
+
+  async function fetchSnapshots(spans) {
+    const { version } = loaded;
+    const brokers = state.includeOtherBrokers;
+    const requestKey = (span) => `${version}|${snapshotKey(span, brokers)}`;
+    const missing = spans.filter((span) => !snapshotRequests.has(requestKey(span)));
+    if (missing.length) {
+      const request = fetchJson(`/api/time-travel/batch${brokersQuery({ spans: missing.join(',') })}`)
+        .then((answer) => {
+          for (const [span, data] of Object.entries(answer.snapshots || {})) keepSnapshot(snapshotKey(span, brokers), data, version);
+        })
+        .finally(() => missing.forEach((span) => snapshotRequests.delete(requestKey(span))));
+      missing.forEach((span) => snapshotRequests.set(requestKey(span), request));
+    }
+    await Promise.all([...new Set(spans.map((span) => snapshotRequests.get(requestKey(span))))]);
+  }
+
+  // What one tap can ask for next: every range as it stands today, and the
+  // periods around the one on screen.
+  function warmSnapshots() {
+    if (!graphDates().length || !state.initialized) return;
+    const range = state.selectedChartRange;
+    const offset = state.chartRangeOffset;
+    const near = range === '1D' ? [-1, -2, -3, -4, 1] : [-1, -2, 1];
+    prefetchSpans([
+      ...near.filter((step) => offset + step <= 0).map((step) => windowSpan(range, offset + step)),
+      ...portfolioRanges().map((key) => windowSpan(key, 0)),
+    ]);
+  }
+
+  function prefetchSpans(spans) {
+    const missing = [...new Set(spans)].filter((span) => span && snapshots.get(snapshotKey(span))?.version !== loaded.version);
+    if (!missing.length) return;
+    fetchSnapshots(missing).catch(() => { /* asked again when it is needed */ });
   }
 
   // Issuer mark for a position: known fund houses get their own tint and

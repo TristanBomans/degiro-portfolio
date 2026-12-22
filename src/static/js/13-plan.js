@@ -4,16 +4,6 @@
   // The usual amount and day come from your buys (src/plan.js, shared with
   // the server's reminders).
 
-  async function loadPlan() {
-    try {
-      const plan = await fetchJson(`/api/plan${otherBrokersQueryParam()}`);
-      state.plan = plan?.today ? plan : null;
-    } catch (err) {
-      console.error('Failed to load plan', err);
-    }
-    renderPlan();
-  }
-
   async function savePlan(changes) {
     const resp = await fetch('/api/plan', {
       method: 'POST',
@@ -22,7 +12,7 @@
     });
     const data = await resp.json();
     if (!data.success) throw new Error(data.message || 'Could not save the plan');
-    await loadPlan();
+    await reloadAllData();
   }
 
   // Open positions as the list shows them (one fund at two brokers is one).
@@ -61,7 +51,7 @@
 
   function wholeEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
-    return `€${Math.round(Math.abs(value)).toLocaleString('en-US')}`;
+    return `€${formatNumber(Math.round(Math.abs(value)), 0)}`;
   }
 
   // €500.57 a month reads as "about €500".
@@ -70,7 +60,7 @@
   }
 
   function planMonthName(key, opts = { month: 'long' }) {
-    return new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', opts);
+    return formatDayAs(`${key}-01`, opts);
   }
 
   function monthYear(key) {
@@ -80,7 +70,7 @@
   // "Wed 2 Dec"
   function shortDate(date) {
     const d = new Date(`${date}T00:00:00`);
-    return `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString('en-US', { month: 'short' })}`;
+    return `${formatDate(d, { weekday: 'short' })} ${d.getDate()} ${formatDate(d, { month: 'short' })}`;
   }
 
   function pct(value) {
@@ -314,7 +304,7 @@
       ${parts ? `<div class="panel" id="plan-mix">${planMixHtml(plan, all, parts, m)}</div>` : planStartHtml(plan, all)}
       <div class="panel" id="plan-marks"${marks ? '' : ' hidden'}>${marks}</div>`;
     if (focused) $('plan-amount')?.focus();
-    requestAnimationFrame(() => el.querySelectorAll('.seg').forEach(syncSegIndicator));
+    el.querySelectorAll('.seg').forEach(syncSegIndicator);
   }
 
   // While the dial moves: everything around it follows, the dial stays.
@@ -692,8 +682,7 @@
     const token = ++buysHistoryToken;
     try {
       const date = shiftIsoDate(plan.today, { months: -12 });
-      const params = new URLSearchParams({ date, includeOtherBrokers: state.includeOtherBrokers ? '1' : '0' });
-      const snapshot = await fetchJson(`/api/time-travel?${params}`);
+      const snapshot = await ask(`/api/time-travel${brokersQuery({ date })}`);
       if (token !== buysHistoryToken) return;
       // A fund held elsewhere a year ago is the same fund today when the
       // name matches.
@@ -895,7 +884,7 @@
         </div>
         <p class="settings-hint"><strong>Buy</strong>: your monthly buy goes here, toward the share you set next. <strong>Hold</strong>: you keep it, the plan never adds to it and never sells it.</p>
         <button class="btn btn-primary mix-next" type="button" data-mix-step="weights" ${buyCount ? '' : 'disabled'}>${buyCount ? 'Next: how much of each' : 'Pick at least one fund to buy'}</button>`;
-      requestAnimationFrame(() => body.querySelectorAll('.mix-role').forEach(syncSegIndicator));
+      body.querySelectorAll('.mix-role').forEach(syncSegIndicator);
       return;
     }
 
@@ -949,7 +938,7 @@
       ${!parts.whole && parts.held.length ? `<p class="settings-hint">Kept as they are: ${parts.held.map((p) => escapeHtml(positionTitle(p.name))).join(', ')}.</p>` : ''}
       <p class="mix-projection" id="mix-projection"></p>
       <button class="btn btn-primary mix-next" type="button" data-mix-save>Save my mix</button>`;
-    if (parts.held.length) requestAnimationFrame(() => syncSegIndicator($('mix-mode')));
+    if (parts.held.length) syncSegIndicator($('mix-mode'));
     body.dataset.linked = linked ? '1' : '0';
     updateMixProjection();
   }

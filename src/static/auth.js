@@ -1,19 +1,92 @@
-// Sign-in in front of the app. Loaded before app.js; the app starts once
-// window.portfolioAuthReady resolves. Without accounts on the server it
-// resolves at once and nothing here shows.
+// Sign-in in front of the app. Loaded before app.js, which starts at once and
+// looks at three things here (window.portfolioAuth):
+//   mayShowCache  whether this device may show the last known numbers before
+//                 the sign-in is checked
+//   ready         resolves when the server can be asked for data: right away
+//                 without accounts, else once there is a session
+//   keepNothing   true once signed out: no more numbers are kept here
+// The server decides who gets data either way. What this file remembers only
+// decides whether numbers already on this device show a second earlier.
 (() => {
   const nativeFetch = window.fetch.bind(window);
   let clerk = null;
   let gate = null;
 
-  const isApi = (input) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-    return url.origin === location.origin && url.pathname.startsWith('/api/');
+  // ── What this device remembers of the last sign-in ──
+  const REMEMBER_KEY = 'degiro-signed-in';
+  const CACHE_PREFIX = 'pm-cache:';
+  const REMEMBER_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function readRemembered() {
+    try {
+      return JSON.parse(localStorage.getItem(REMEMBER_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function remember(entry) {
+    try {
+      localStorage.setItem(REMEMBER_KEY, JSON.stringify({ ...entry, at: Date.now() }));
+    } catch { /* private mode: the sign-in is checked first every time */ }
+  }
+
+  function clearNumbers() {
+    try {
+      Object.keys(localStorage).filter((key) => key.startsWith(CACHE_PREFIX)).forEach((key) => localStorage.removeItem(key));
+    } catch { /* nothing was kept */ }
+  }
+
+  // Signed out, or access gone: no numbers stay behind on this device, and
+  // the page that is still open keeps none either.
+  async function forget() {
+    window.portfolioAuth.keepNothing = true;
+    clearNumbers();
+    try { localStorage.removeItem(REMEMBER_KEY); } catch { /* nothing was kept */ }
+    await window.caches?.delete('portfolio-shell').catch(() => {});
+  }
+
+  // Clerk keeps when the user last signed in in a cookie; 0 is signed out.
+  const hasSessionCookie = () => document.cookie.split(';')
+    .some((part) => /^\s*__client_uat[\w-]*=[1-9]/.test(part));
+
+  const isRecent = (entry) => Date.now() - entry.at < REMEMBER_FOR_MS;
+
+  // ── The settings of this server, written into the page (indexHtml) ──
+  // Asked for when they are not, or when it matters how this visit comes in.
+  const pageSettings = (() => {
+    try {
+      return JSON.parse(document.querySelector('meta[name="portfolio-auth"]').content);
+    } catch {
+      return null;
+    }
+  })();
+  let configRequest = null;
+  const askConfig = () => {
+    configRequest ||= nativeFetch('/api/auth/config').then((r) => r.json());
+    return configRequest;
   };
 
-  // Every API call carries the session token.
+  // ── API calls ──
+  const OPEN_PATHS = new Set(['/api/ping', '/api/auth/config']);
+  const apiPath = (input) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    return url.origin === location.origin && url.pathname.startsWith('/api/') ? url.pathname : null;
+  };
+
+  let openApi;
+  const apiOpen = new Promise((resolve) => { openApi = resolve; });
+
+  // Every API call waits for the session and carries its token.
   window.fetch = async (input, init = {}) => {
-    if (!clerk?.session || !isApi(input)) return nativeFetch(input, init);
+    const path = apiPath(input);
+    if (!path || OPEN_PATHS.has(path)) return nativeFetch(input, init);
+    await apiOpen;
+    if (!clerk?.session) {
+      const res = await nativeFetch(input, init);
+      if (res.status === 401) retrySignIn();
+      return res;
+    }
     const token = await clerk.session.getToken().catch(() => null);
     const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -22,14 +95,44 @@
     return res;
   };
 
-  // A session that ended, or an account that lost access, shows the gate again.
+  // The page opened without a connection, on the last known numbers. Now the
+  // server answers: with the sign-in back too it starts over, else it says so.
+  let missedSignIn = null;
+  async function retrySignIn() {
+    const key = missedSignIn;
+    missedSignIn = null;
+    if (!key) return;
+    try {
+      if (!window.Clerk) await loadClerk(key);
+      await window.Clerk.load();
+      location.reload();
+    } catch (err) {
+      showUnavailable(err);
+    }
+  }
+
+  // A session that ended, or an account that lost access, shows the gate
+  // again. Only once inside: before that the gate is there, and says why.
+  let inside = false;
   let rechecking = false;
   async function recheck(res) {
-    if (rechecking) return;
+    if (rechecking || !inside) return;
     const body = await res.json().catch(() => ({}));
     if (!['signed_out', 'no_account', 'vpn_only'].includes(body.error)) return;
+    startOver();
+  }
+
+  // From the top, without what was remembered: that way shows what is wrong.
+  async function startOver() {
     rechecking = true;
+    await forget();
     location.reload();
+    return new Promise(() => {});
+  }
+
+  async function signOut(redirectUrl) {
+    await forget();
+    clerk.signOut({ redirectUrl });
   }
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,6 +163,11 @@
     document.documentElement.classList.remove('auth-gated');
   }
 
+  function showUnavailable(err) {
+    showGate(`<h1 class="auth-title">Sign-in is unavailable</h1><p class="auth-text">${esc(err.message)}</p>
+      <div class="auth-actions"><button class="btn btn-primary" type="button" onclick="location.reload()">Try again</button></div>`);
+  }
+
   function message(title, text, { signOut = true, action = '' } = {}) {
     const el = showGate(`
       <h1 class="auth-title">${esc(title)}</h1>
@@ -68,7 +176,7 @@
         ${action}
         ${signOut ? '<button class="btn" type="button" data-auth-signout>Use another account</button>' : ''}
       </div>`);
-    el.querySelector('[data-auth-signout]')?.addEventListener('click', () => clerk.signOut({ redirectUrl: location.href }));
+    el.querySelector('[data-auth-signout]')?.addEventListener('click', () => signOut(location.href));
     return el;
   }
 
@@ -195,7 +303,7 @@
       <p class="settings-hint">View only sees everything but changes nothing. Full access can also import, scan mail and change settings.${account.vpn_only ? ' Everyone opens this portfolio over the VPN only.' : ''}</p>
       </section>` : ''}`;
     page.append(...section.children);
-    page.querySelector('#settings-signout').addEventListener('click', () => clerk.signOut({ redirectUrl: '/' }));
+    page.querySelector('#settings-signout').addEventListener('click', () => signOut('/'));
     if (account.role === 'owner') shareSettings(page);
   }
 
@@ -281,19 +389,61 @@
     loadPeople();
   }
 
-  async function start() {
-    const config = await nativeFetch('/api/auth/config').then((r) => r.json()).catch(() => ({ accounts: false }));
-    if (!config.accounts) return;
-
-    showGate('<div class="auth-loading" aria-label="Loading"></div>');
-    const key = config.publishable_key;
+  // Clerk's scripts come from its own address, which is written in the key.
+  function clerkScript(key, file) {
     const host = atob(key.split('_')[2]).slice(0, -1);
-    await loadScript(`https://${host}/npm/@clerk/ui@1/dist/ui.browser.js`);
-    await loadScript(`https://${host}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, { 'data-clerk-publishable-key': key });
+    return `https://${host}/npm/${file}`;
+  }
+
+  const loadClerk = (key) => loadScript(clerkScript(key, '@clerk/clerk-js@6/dist/clerk.browser.js'), { 'data-clerk-publishable-key': key });
+  const loadClerkUi = (key) => loadScript(clerkScript(key, '@clerk/ui@1/dist/ui.browser.js'));
+
+  function sessionStarted() {
     clerk = window.Clerk;
-    await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+    openApi();
+  }
+
+  function enter(account) {
+    inside = true;
+    remember({ userId: clerk.user.id, accountId: account.id, vpnOnly: account.vpn_only, role: account.role });
+    // View only: the controls that change data are hidden (the server refuses them anyway).
+    document.documentElement.classList.toggle('role-viewer', account.role === 'viewer');
+    accountSettings(account);
+  }
+
+  // Someone who was here before: the session is picked up behind the numbers
+  // already on screen, without the sign-in screen's own script.
+  async function resume(key, known) {
+    document.documentElement.classList.toggle('role-viewer', known.role === 'viewer');
+    try {
+      await loadClerk(key);
+      await window.Clerk.load();
+    } catch (err) {
+      // No connection: the app says so itself, and starts over once there is.
+      console.error(err);
+      missedSignIn = key;
+      openApi();
+      return;
+    }
+    if (!window.Clerk.isSignedIn || window.Clerk.user.id !== known.userId) return startOver();
+    inside = true;
+    sessionStarted();
+    api('/api/account').then(({ ok, data }) => {
+      if (!ok) return null;
+      if (data.account?.id !== known.accountId || data.blocked) return startOver();
+      return enter(data.account);
+    }).catch((err) => console.error(err));
+    return undefined;
+  }
+
+  async function signInFirst(key, known) {
+    showGate('<div class="auth-loading" aria-label="Loading"></div>');
+    await Promise.all([loadClerk(key), loadClerkUi(key)]);
+    await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+    clerk = window.Clerk;
 
     if (!clerk.isSignedIn) await signIn();
+    sessionStarted();
     const token = claimToken();
     if (token) await claim(token);
 
@@ -311,15 +461,41 @@
         { action: '<button class="btn btn-primary" type="button" onclick="location.reload()">Reload</button>' });
       return new Promise(() => {});
     }
+    // Numbers another login left on this device are not shown to this one.
+    if (known?.userId !== clerk.user.id || known.accountId !== data.account.id) clearNumbers();
+    enter(data.account);
     hideGate();
-    // View only: the controls that change data are hidden (the server refuses them anyway).
-    document.documentElement.classList.toggle('role-viewer', data.account.role === 'viewer');
-    accountSettings(data.account);
+    return undefined;
   }
 
-  window.portfolioAuthReady = start().catch((err) => {
+  async function start(allowCache) {
+    const known = readRemembered();
+    const settings = pageSettings || await askConfig().catch(() => null);
+    if (!settings?.accounts) {
+      // No accounts, or no answer: the app opens on what it has.
+      allowCache(true);
+      openApi();
+      return undefined;
+    }
+    const cameBack = Boolean(known?.userId) && !claimToken() && isRecent(known) && hasSessionCookie();
+    // A portfolio for the VPN only shows nothing before it is clear that this
+    // visit comes in over it.
+    const mayResume = cameBack && (!known.vpnOnly || (await askConfig().catch(() => null))?.on_vpn === true);
+    allowCache(mayResume);
+    return mayResume ? resume(settings.publishable_key, known) : signInFirst(settings.publishable_key, known);
+  }
+
+  // Signed out in another tab.
+  window.addEventListener('storage', (event) => {
+    if (event.key === REMEMBER_KEY && !event.newValue) window.portfolioAuth.keepNothing = true;
+  });
+
+  let allowCache;
+  const mayShowCache = new Promise((resolve) => { allowCache = resolve; });
+  window.portfolioAuth = { mayShowCache, keepNothing: false };
+  window.portfolioAuth.ready = start(allowCache).catch((err) => {
     console.error(err);
-    showGate(`<h1 class="auth-title">Sign-in is unavailable</h1><p class="auth-text">${esc(err.message)}</p>`);
+    showUnavailable(err);
     return new Promise(() => {});
   });
 })();
