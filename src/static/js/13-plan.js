@@ -228,13 +228,22 @@
 
   // ─── Every buy, month by month ─────────────────────────────────────
 
+  // One year at a time, a month per line; a line opens its buys. The mix a
+  // year ago against now is the other side of the sheet.
   let buysHistoryToken = 0;
+  let buysYear = null;
+  let buysTab = 'months';
+  let buysThen = null;
 
   async function openBuysHistory(focusMonth) {
     const plan = state.plan;
     if (!plan?.habit) return;
-    renderBuysHistory(focusMonth, null);
+    buysYear = (focusMonth || plan.today).slice(0, 4);
+    buysTab = 'months';
+    buysThen = null;
+    renderBuysHistory(focusMonth);
     openOverlay('buys-overlay');
+    $('buys-body').querySelectorAll('.seg').forEach(syncSegIndicator);
     const token = ++buysHistoryToken;
     try {
       const date = shiftIsoDate(plan.today, { months: -12 });
@@ -250,95 +259,130 @@
         const prev = byKey.get(key);
         byKey.set(key, { key, name: r.name, value: (prev?.value || 0) + r.value });
       });
-      const then = [...byKey.values()];
-      renderBuysHistory(null, { date, rows: then });
+      buysThen = [...byKey.values()];
+      if (buysTab === 'mix') renderBuysHistory();
     } catch (err) {
       console.error('Failed to load the mix a year ago', err);
     }
   }
 
-  function renderBuysHistory(focusMonth, thenData) {
-    const plan = state.plan;
-    const body = $('buys-body');
-    if (!plan?.habit || !body) return;
-    const all = planPositions();
-    const habit = plan.habit;
-    const current = plan.today.slice(0, 7);
+  // A month's buys: parts of one order are one line, and the names on the
+  // month's own line come with the largest buy first.
+  function monthBuys(month, all) {
+    const buys = new Map();
+    const funds = new Map();
+    for (const buy of state.plan.buys?.[month] || []) {
+      const name = positionTitle(planPositionFor(buy, all)?.name || buy.name);
+      const id = `${buy.date}|${name}`;
+      const line = buys.get(id) || { date: buy.date, name, shares: 0, eur: 0 };
+      line.shares += buy.shares;
+      line.eur += buy.eur;
+      buys.set(id, line);
+      funds.set(name, (funds.get(name) || 0) + buy.eur);
+    }
+    return {
+      buys: [...buys.values()],
+      names: [...funds.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name),
+      eur: [...funds.values()].reduce((sum, v) => sum + v, 0),
+    };
+  }
 
-    // Then and now: each fund's share a year ago and today.
-    const then = (inner, figure = '') => `
-      <div class="plan-hist-year">
-        <div class="plan-hist-head"><strong>A year ago and now</strong><span>${figure}</span></div>
-        <div class="plan-hist-list">${inner}</div>
+  // The amount is the money you added. Sales can pay for part of the buys:
+  // that part has its own line, so an open month adds up.
+  function buysMonthHtml(m, all, open) {
+    const month = `<span class="buys-month">${planMonthName(m.month, { month: 'short' })}</span>`;
+    if (!m.bought) {
+      const now = m.month === state.plan.today.slice(0, 7);
+      return `<div class="buys-row is-quiet">${month}<span>${now ? 'Still open' : 'No buy'}</span></div>`;
+    }
+    const { buys, names, eur } = monthBuys(m.month, all);
+    const added = m.added || 0;
+    if (!buys.length) return `<div class="buys-row">${month}<span>Money added</span><b>${wholeEur(added)}</b></div>`;
+    const paid = eur - added;
+    const swap = paid > Math.max(1, eur * 0.01);
+    return `
+      <details class="buys-item" data-buys-month="${m.month}"${open ? ' open' : ''}>
+        <summary class="buys-row">${month}<span>${escapeHtml(names.join(', '))}</span><b>${wholeEur(added)}</b>${PLAN_CHEVRON}</summary>
+        <div class="buys-detail">
+          ${buys.map((b) => `<div><span>${formatDayAs(b.date, { month: 'short', day: 'numeric' })}</span><span>${formatShares(b.shares)} × ${escapeHtml(b.name)}</span><span>${formatEur(b.eur)}</span></div>`).join('')}
+          ${swap ? `<div><span></span><span>Paid by what you sold</span><span>${formatSignedEur(-paid)}</span></div>` : ''}
+        </div>
+      </details>`;
+  }
+
+  function buysYearHtml(all, focusMonth) {
+    const { habit, today } = state.plan;
+    const months = habit.months.filter((m) => m.month.startsWith(buysYear)).reverse();
+    const counted = months.filter((m) => m.bought || m.month < today.slice(0, 7));
+    const added = months.reduce((sum, m) => sum + (m.added || 0), 0);
+    const thisYear = buysYear === today.slice(0, 4);
+    return `
+      <div class="summary buys-hero">
+        <div class="summary-label">Added in ${buysYear}</div>
+        <div class="summary-value">${wholeEur(added)}</div>
+        <div class="buys-sub">Bought ${counted.filter((m) => m.bought).length} of ${counted.length} months${thisYear && habit.streak > 1 ? ` · ${habit.streak} in a row` : ''}</div>
+      </div>
+      <div class="buys-list">${months.map((m) => buysMonthHtml(m, all, m.month === focusMonth)).join('')}</div>`;
+  }
+
+  // Per fund two bars on one scale: its share now, and a year ago under it.
+  function buysMixHtml(all) {
+    if (!buysThen) return '<div class="buys-list buys-waiting" aria-busy="true">Loading…</div>';
+    const thenTotal = buysThen.reduce((sum, r) => sum + r.value, 0);
+    const nowTotal = all.reduce((sum, p) => sum + p.value, 0);
+    const keys = [...new Set([...all.map((p) => p.key), ...buysThen.map((r) => r.key)])];
+    const rows = keys.map((key) => {
+      const then = buysThen.find((r) => r.key === key);
+      const now = all.find((p) => p.key === key);
+      return {
+        name: positionTitle((now || then).name),
+        then: then && thenTotal ? (then.value / thenTotal) * 100 : 0,
+        now: now && nowTotal ? (now.value / nowTotal) * 100 : 0,
+      };
+    }).sort((a, b) => b.now - a.now || b.then - a.then);
+    const top = Math.max(1, ...rows.map((r) => Math.max(r.then, r.now)));
+    const share = (value) => (value > 0 && value < 1 ? '<1%' : pct(value));
+    const bar = (value, kind) => `<i class="${kind}" style="width:${((value / top) * 100).toFixed(1)}%"></i>`;
+    return `
+      <div class="buys-legend"><span><i class="is-now"></i>Now <b>${wholeEur(nowTotal)}</b></span><span><i class="is-then"></i>A year ago <b>${wholeEur(thenTotal)}</b></span></div>
+      <div class="buys-mix">${rows.map((r) => `
+        <div>
+          <div class="buys-mix-head"><span>${escapeHtml(r.name)}</span><span>${r.then ? `<small>${share(r.then)} →</small>` : '<small>new</small>'} <b>${r.now ? share(r.now) : 'sold'}</b></span></div>
+          <div class="buys-bars">${bar(r.now, 'is-now')}${bar(r.then, 'is-then')}</div>
+        </div>`).join('')}
       </div>`;
-    let compare = then('<div class="plan-hist-row is-quiet"><span class="plan-hist-what">Loading…</span></div>');
-    if (thenData) {
-      const keys = all.map((p) => p.key);
-      thenData.rows.forEach((r) => { if (!keys.includes(r.key)) keys.push(r.key); });
-      const thenTotal = thenData.rows.reduce((s, r) => s + r.value, 0);
-      const nowTotal = all.reduce((s, p) => s + p.value, 0);
-      compare = then(keys.map((k) => {
-        const t = thenData.rows.find((r) => r.key === k);
-        const n = all.find((p) => p.key === k);
-        return `
-          <div class="plan-hist-row is-share">
-            <span class="plan-hist-what">${escapeHtml(positionTitle((n || t).name))}</span>
-            <span class="plan-hist-eur"><small>${t && thenTotal ? pct((t.value / thenTotal) * 100) : '—'} →</small> ${n && nowTotal ? pct((n.value / nowTotal) * 100) : 'sold'}</span>
-          </div>`;
-      }).join(''), `${wholeEur(thenTotal)} → ${wholeEur(nowTotal)}`);
-    }
+  }
 
-    const byYear = new Map();
-    [...habit.months].reverse().forEach((m) => {
-      if (m.month > current) return;
-      const y = m.month.slice(0, 4);
-      if (!byYear.has(y)) byYear.set(y, []);
-      byYear.get(y).push(m);
-    });
-    const years = [...byYear.entries()].map(([year, months]) => {
-      const bought = months.filter((m) => m.bought).length;
-      const added = months.reduce((s, m) => s + (m.added || 0), 0);
-      const rows = months.map((m) => {
-        const buys = plan.buys?.[m.month] || [];
-        const open = m.month === current && !m.bought;
-        const dot = open ? 'is-open' : m.bought ? '' : 'is-miss';
-        let what;
-        let figure = '';
-        if (buys.length) {
-          what = buys.map((b) => buyLine(b, all)).join('<br>');
-          figure = formatEur(buys.reduce((s, b) => s + b.eur, 0));
-        } else if (m.bought) {
-          what = 'Money added';
-          figure = formatEur(m.added || 0);
-        } else {
-          what = open ? 'Still open' : 'No buy';
-        }
-        return `
-          <div class="plan-hist-row${m.bought ? '' : ' is-quiet'}" data-buys-month="${m.month}">
-            <span class="plan-dot ${dot}"></span>
-            <span class="plan-hist-month">${planMonthName(m.month, { month: 'short' })}</span>
-            <span class="plan-hist-what">${what}</span>
-            <span class="plan-hist-eur">${figure}</span>
-          </div>`;
-      }).join('');
-      return `
-        <div class="plan-hist-year">
-          <div class="plan-hist-head"><strong>${year}</strong><span>${bought} month${bought === 1 ? '' : 's'} bought · ${wholeEur(added)} added</span></div>
-          <div class="plan-hist-list">${rows}</div>
-        </div>`;
-    }).join('');
-
-    const body2 = body.closest('.dialog-body');
-    const keep = body2 ? body2.scrollTop : 0;
+  function renderBuysHistory(focusMonth = null) {
+    const body = $('buys-body');
+    if (!state.plan?.habit || !body) return;
+    const all = planPositions();
+    const years = [...new Set(state.plan.habit.months.map((m) => m.month.slice(0, 4)))].reverse();
+    if (!years.includes(buysYear)) [buysYear] = years;
+    const pick = (attr, value, text, on) => `<button type="button" ${attr}="${value}" class="${on ? 'active' : ''}" aria-pressed="${on}">${text}</button>`;
     body.innerHTML = `
-      <div class="plan-hist-summary"><b>${habit.bought} of ${habit.of}</b> months bought · <b>${habit.streak}</b> in a row · ${wholeEur(plan.invested || 0)} added by you</div>
-      ${years}
-      ${compare}`;
+      <div class="year-switches">
+        <div class="seg" role="group" aria-label="Show">
+          ${pick('data-buys-tab', 'months', 'By month', buysTab === 'months')}
+          ${pick('data-buys-tab', 'mix', 'Your mix', buysTab === 'mix')}
+        </div>
+        ${buysTab === 'months' && years.length > 1 ? `<div class="seg seg-compact" role="group" aria-label="Year">${years.map((y) => pick('data-buys-year', y, y, y === buysYear)).join('')}</div>` : ''}
+      </div>
+      ${buysTab === 'mix' ? buysMixHtml(all) : buysYearHtml(all, focusMonth)}`;
+    body.querySelectorAll('.seg').forEach(syncSegIndicator);
     if (focusMonth) {
-      requestAnimationFrame(() => body.querySelector(`[data-buys-month="${focusMonth}"]`)?.scrollIntoView({ block: 'center' }));
-    } else if (body2) {
-      body2.scrollTop = keep;
+      requestAnimationFrame(() => body.querySelector(`[data-buys-month="${focusMonth}"]`)?.scrollIntoView({ block: 'nearest' }));
     }
+  }
+
+  function bindBuysEvents() {
+    $('buys-body').addEventListener('click', (e) => {
+      const pick = e.target.closest('[data-buys-tab], [data-buys-year]');
+      if (!pick) return;
+      if (pick.dataset.buysTab) buysTab = pick.dataset.buysTab;
+      else buysYear = pick.dataset.buysYear;
+      renderBuysHistory();
+    });
   }
 
   // ─── Setting the mix: what to do with each fund, then how much ─────

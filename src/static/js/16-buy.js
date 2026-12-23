@@ -305,7 +305,7 @@
     if (!order?.buys.length) return '';
     const broker = buyBroker(parts, order);
     return `
-      <a class="btn btn-primary" href="${broker.url}" target="_blank" rel="noopener">Open ${broker.name}${PLAN_ICONS.out}</a>
+      <a class="btn btn-outline" href="${broker.url}" target="_blank" rel="noopener">Open ${broker.name}${PLAN_ICONS.out}</a>
       <small>You place the order there. It shows up here once it is imported.</small>`;
   }
 
@@ -545,14 +545,16 @@
       ticks += `<text x="${x}" y="${l.height - 6}" text-anchor="middle">${y}</text>`;
     }
     const what = path(ahead(f.lineWhat));
+    const past = [...l.past, { at: 0, value: f.start }];
     const svg = $('future-svg');
     svg.setAttribute('viewBox', `0 0 ${l.width} ${l.height}`);
     svg.innerHTML = `
       ${grid}${ticks}
       <line class="future-today" x1="${l.x(0)}" x2="${l.x(0)}" y1="${FUTURE_PAD.top - 8}" y2="${base}"/>
       <text x="${l.x(0)}" y="${l.height - 6}" text-anchor="middle" class="is-today">Today</text>
-      <path class="future-area" d="${what}L${l.x(f.months)} ${base}L${l.x(0)} ${base}Z"/>
-      <path class="future-past" d="${path([...l.past, { at: 0, value: f.start }])}"/>
+      <linearGradient id="future-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient>
+      <path class="future-area" d="${path([...past, ...ahead(f.lineWhat)])}L${l.x(f.months)} ${base}L${l.x(past[0].at)} ${base}Z"/>
+      <path class="future-past" d="${path(past)}"/>
       <path class="future-now" d="${path(ahead(f.lineNow))}"/>
       <path class="future-what" d="${what}"/>`;
     const dot = $('future-dot');
@@ -728,6 +730,7 @@
 
   function bindPlanEvents() {
     bindMixEvents();
+    bindBuysEvents();
     const page = $('plan-page');
     page.addEventListener('click', (e) => {
       const step = e.target.closest('[data-step]');

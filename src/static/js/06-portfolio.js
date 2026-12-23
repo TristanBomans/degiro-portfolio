@@ -322,6 +322,8 @@
     ].join('');
   }
 
+  // A month's own total shows only where it adds something: not for a single
+  // buy, nor when the month is the whole list.
   function renderFlows() {
     const win = graphWindow();
     const flows = periodFlows(undefined, win).slice().reverse();
@@ -338,6 +340,10 @@
       month.flows.push(flow);
       month.net += flow.amount;
     }
+    // The rule about sales only matters when something was sold.
+    const sales = flows.some((flow) => flowActivity(flow).sold.length)
+      ? 'Buys minus what sales paid out. On a switch the sale pays for the buy, so only the difference counts. '
+      : '';
     $('flows-body').innerHTML = `
       <div class="summary tax-sale-summary">
         <div class="summary-main">
@@ -348,7 +354,7 @@
       </div>
       ${months.map((month) => `
         <section class="settings-section">
-          <div class="settings-kicker flows-kicker"><span>${escapeHtml(`${monthName(month.key, 'long')} ${month.key.slice(0, 4)}`)}</span><span>${formatSignedEur(month.net)}</span></div>
+          <div class="settings-kicker flows-kicker"><span>${escapeHtml(`${monthName(month.key, 'long')} ${month.key.slice(0, 4)}`)}</span>${months.length > 1 && month.flows.length > 1 ? `<span>${formatSignedEur(month.net)}</span>` : ''}</div>
           <div class="settings-group">
             ${month.flows.map((flow) => {
               const activity = flowActivity(flow);
@@ -360,7 +366,7 @@
             }).join('')}
           </div>
         </section>`).join('')}
-      <p class="flows-note">Buys minus what sales paid out: the steps in the green invested line. On a switch the sale pays for the buy, so only the difference counts. Tap a day to see it on the chart.</p>`;
+      <p class="flows-note">${sales}Tap a day to see it on the chart.</p>`;
   }
 
   function openFlows() {
