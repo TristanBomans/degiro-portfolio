@@ -124,6 +124,7 @@
   function warmUp() {
     idle(() => {
       warmSnapshots();
+      warmDayChart();
       warmPositions();
     });
   }

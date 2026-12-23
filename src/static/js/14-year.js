@@ -1,8 +1,7 @@
   // ─── Year overview ───────────────────────────────────────────────────
-  // One calendar year on a page: where it started and closed, what was added,
-  // what the market did month by month, the trades and their fees, the
-  // positions at the close, the capital gains tax and what to check for the
-  // tax return. Printable, so it can go with the return as a PDF.
+  // One calendar year in two sides. The year: what it did, month by month and
+  // fund by fund. Tax return: what to do, and every sale and open lot behind
+  // it, folded per fund. A print has both, unfolded.
 
   let yearReviewToken = 0;
 
@@ -11,13 +10,14 @@
     return data?.dates?.length ? buildHistory(data) : null;
   }
 
-  function openYearReview(year) {
+  function openYearReview(year, tab = 'year') {
     const history = yearReviewHistory();
     if (!history?.years.length) return;
     const years = history.years.map((y) => y.year);
     const pick = years.includes(year) ? year : years[years.length - 1];
     state.yearReview = yearReviewFromHere(pick)
-      || { year: pick, trades: null, holdings: null, books: null, error: false };
+      || { year: pick, trades: null, snapshot: null, books: null, error: false };
+    state.yearTab = tab;
     renderYearReview();
     openOverlay('year-overlay');
     loadYearReview(pick);
@@ -44,7 +44,7 @@
     return {
       year,
       trades: trades.success ? trades : null,
-      holdings: mergeRows(rowsFromSnapshot(snapshot)).sort((a, b) => (b.value || 0) - (a.value || 0)),
+      snapshot,
       books: books?.sales ? books : null,
       error: false,
     };
@@ -66,14 +66,6 @@
     renderYearReview();
   }
 
-  function yearRow(label, value, { note = '', cls = '', valueCls = '' } = {}) {
-    return `
-      <div class="settings-row settings-row-static tax-row ${cls}">
-        <span><strong>${label}</strong>${note ? `<small>${note}</small>` : ''}</span>
-        <span class="tax-row-value"><span class="tax-num ${valueCls}">${value}</span></span>
-      </div>`;
-  }
-
   function yearDateRange(span) {
     const fmt = (date) => formatDayAs(date, { day: 'numeric', month: 'short' }, 'en-GB');
     const first = span.start.date ? `${span.year}-01-01` : null;
@@ -87,40 +79,62 @@
     if (!span) return;
     const years = history.years.map((y) => y.year);
     $('year-title').textContent = span.partial ? `${span.year} so far` : `${span.year} in review`;
-
+    const tab = state.yearTab === 'tax' ? 'tax' : 'year';
     const months = history.months.filter((m) => m.year === span.year);
-    const switcher = years.length > 1 ? `
-      <div class="seg seg-compact year-switch" role="group" aria-label="Year">
-        ${years.map((y) => `<button type="button" data-year-review-year="${y}" class="${y === span.year ? 'active' : ''}" aria-pressed="${y === span.year}">${y}</button>`).join('')}
-      </div>` : '';
-
+    const pick = (attr, value, text, on) => `<button type="button" ${attr}="${value}" class="${on ? 'active' : ''}" aria-pressed="${on}">${text}</button>`;
+    // Both sides are always there, so a print has everything.
     $('year-body').innerHTML = `
-      ${switcher}
-      ${yearHeroHtml(span)}
-      ${yearMonthsHtml(span, months)}
-      ${yearTradesHtml(review)}
-      ${yearHoldingsHtml(span, review)}
-      ${yearTaxHtml(span.year)}
-      ${yearSalesHtml(span.year, review)}
-      ${yearLotsHtml(span, review)}
-      ${yearChecklistHtml(span.year)}
-      <p class="settings-hint year-foot">Made ${formatDate(new Date(), { day: 'numeric', month: 'long', year: 'numeric' }, 'en-GB')} from your DEGIRO transactions${state.includeOtherBrokers ? ' and other brokers' : ''}. Market result leaves money added out.</p>`;
-    syncSegIndicator(document.querySelector('#year-body .year-switch'));
+      <div class="year-switches">
+        <div class="seg" role="group" aria-label="Show">
+          ${pick('data-year-tab', 'year', 'The year', tab === 'year')}
+          ${pick('data-year-tab', 'tax', 'Tax return', tab === 'tax')}
+        </div>
+        ${years.length > 1 ? `<div class="seg seg-compact" role="group" aria-label="Year">${years.map((y) => pick('data-year-review-year', y, y, y === span.year)).join('')}</div>` : ''}
+      </div>
+      <div class="year-side${tab === 'year' ? '' : ' is-off'}">
+        ${yearHeroHtml(span, review)}
+        ${yearMonthsHtml(span, months)}
+        ${yearFundsHtml(span, review)}
+        ${yearTradesHtml(review)}
+      </div>
+      <div class="year-side${tab === 'tax' ? '' : ' is-off'}">
+        ${yearAnswerHtml(span, review)}
+        ${yearChecklistHtml(span.year)}
+        ${yearSalesHtml(span.year, review)}
+        ${yearLotsHtml(span, review)}
+      </div>
+      <p class="year-foot">Made ${formatDate(new Date(), { day: 'numeric', month: 'long', year: 'numeric' }, 'en-GB')} from your DEGIRO transactions${state.includeOtherBrokers ? ' and other brokers' : ''}. Market result leaves money added out.</p>`;
+    $('year-body').querySelectorAll('.seg').forEach(syncSegIndicator);
   }
 
-  function yearHeroHtml(span) {
-    const pct = span.pct != null ? ` · ${formatPct(span.pct)}` : '';
+  const yearWaiting = (title) => `<section class="year-part"><h4>${title}</h4><div class="settings-group year-loading" aria-busy="true"><span></span><span></span></div></section>`;
+
+  // ── The year ──
+
+  // What it became, and the three things that made it.
+  function yearHeroHtml(span, review) {
+    const parts = [
+      [span.start.date ? 'You started with' : 'Before', span.start.value, 'is-start', formatEur(span.start.value)],
+      [span.flow >= 0 ? 'You added' : 'You took out', span.flow, 'is-flow', `${span.flow >= 0 ? '+' : '−'}${formatEur(Math.abs(span.flow))}`],
+      [`The market ${span.gain >= 0 ? 'added' : 'took'}`, span.gain, span.gain >= 0 ? 'is-gain' : 'is-loss', formatSignedEur(span.gain)],
+    ].filter(([, value], i) => i || value > 0);
+    const largest = Math.max(...parts.map(([, value]) => Math.abs(value)), 1);
     return `
       <section class="year-hero">
-        <span class="year-hero-kicker">${yearDateRange(span)}</span>
-        <span class="year-hero-value">${formatEur(span.end.value)}</span>
-        <span class="year-hero-change ${numberClass(span.gain)}">${formatSignedEur(span.gain)}${pct} from the market</span>
+        <div>
+          <span class="summary-label">${yearDateRange(span)}</span>
+          <strong class="${numberClass(span.gain)}">${span.pct != null ? formatPct(span.pct) : formatSignedEur(span.gain)}</strong>
+          <span>${span.pct != null ? `<b class="${numberClass(span.gain)}">${formatSignedEur(span.gain)}</b> ` : ''}from the market</span>
+          <span>${review.snapshot ? yearPricesText(review.snapshot) : '&nbsp;'}</span>
+        </div>
+        <div>
+          <span class="summary-label">${span.partial ? 'Worth now' : 'Worth at the end'}</span>
+          <strong>${formatEurHtml(span.end.value)}</strong>
+        </div>
       </section>
-      <div class="settings-group year-bridge">
-        ${yearRow(span.start.date ? 'Start of the year' : 'Start', formatEur(span.start.value), { note: span.start.date ? `Close of ${formatDayAs(span.start.date, { day: 'numeric', month: 'short', year: 'numeric' }, 'en-GB')}` : '' })}
-        ${yearRow(span.flow >= 0 ? 'Money added' : 'Money taken out', `${span.flow >= 0 ? '+' : '−'}${formatEur(Math.abs(span.flow))}`, { note: 'Buys minus what sales paid out' })}
-        ${yearRow('Market result', formatSignedEur(span.gain), { valueCls: numberClass(span.gain), note: span.pct != null ? `${formatPct(span.pct)} on the money at work` : '' })}
-        ${yearRow(span.partial ? 'Now' : 'End of the year', formatEur(span.end.value), { cls: 'is-total' })}
+      <div class="year-made">
+        ${parts.map(([label, value, cls, text]) => `
+          <div class="${cls}"><span>${label}</span><span class="year-track" aria-hidden="true"><i style="width:${(Math.abs(value) / largest) * 100}%"></i></span><b>${text}</b></div>`).join('')}
       </div>`;
   }
 
@@ -129,118 +143,136 @@
     const metric = (m) => (state.holdingChangeMode === 'eur' ? m.gain : (m.pct ?? 0));
     const scale = Math.max(...months.map((m) => Math.abs(metric(m))), 1e-9);
     const byKey = new Map(months.map((m) => [m.key, m]));
+    const full = months.filter((m) => !m.partial && m.pct != null);
+    const ranked = (full.length > 1 ? full : months).slice().sort((a, b) => metric(b) - metric(a));
+    const [best, worst] = ranked.length > 1 ? [ranked[0], ranked[ranked.length - 1]] : [];
+    const up = months.filter((m) => m.gain > 0).length;
+    // The best and the worst carry their figure; the rest tell it on hover.
     const bars = Array.from({ length: 12 }, (_, i) => {
       const key = `${span.year}-${String(i + 1).padStart(2, '0')}`;
       const m = byKey.get(key);
-      const label = monthName(key, 'narrow');
-      if (!m) return `<span class="history-bar is-empty"><span class="history-bar-plot"></span><span class="history-bar-label">${label}</span></span>`;
+      const label = `<small>${monthName(key, 'narrow')}</small>`;
+      if (!m) return `<span class="year-month"><span></span>${label}</span>`;
       const v = metric(m);
       return `
-        <span class="history-bar ${v < 0 ? 'is-down' : 'is-up'}${m.partial ? ' is-partial' : ''}" title="${monthName(key)}: ${historyFigure(m.gain, m.pct)}">
-          <span class="history-bar-plot"><span class="history-bar-fill" style="--h:${Math.max(1.5, (Math.abs(v) / scale) * 50)}%"></span></span>
-          <span class="history-bar-label">${label}</span>
+        <span class="year-month ${v < 0 ? 'is-down' : 'is-up'}${m.partial ? ' is-partial' : ''}" title="${monthName(key)}: ${historyFigure(m.gain, m.pct)}">
+          <span><i style="--h:${Math.max(1.5, (Math.abs(v) / scale) * 50)}%">${m === best || m === worst ? `<b class="${numberClass(v)}">${historyFigure(m.gain, m.pct)}</b>` : ''}</i></span>${label}
         </span>`;
     }).join('');
-    const full = months.filter((m) => !m.partial && m.pct != null);
-    const ranked = (full.length ? full : months).slice().sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
-    const best = ranked[0];
-    const worst = ranked[ranked.length - 1];
-    const up = months.filter((m) => m.gain > 0).length;
-    const extremes = ranked.length > 1 ? `
-      <div class="year-extremes">
-        <span><small>Best month</small><strong>${monthName(best.key)}</strong><em class="${numberClass(best.gain)}">${historyFigure(best.gain, best.pct)}</em></span>
-        <span><small>Worst month</small><strong>${monthName(worst.key)}</strong><em class="${numberClass(worst.gain)}">${historyFigure(worst.gain, worst.pct)}</em></span>
-        <span><small>Months up</small><strong>${up} of ${months.length}</strong><em></em></span>
-      </div>` : '';
     return `
-      <section class="settings-section">
-        <div class="settings-kicker">Month by month</div>
-        <div class="settings-group year-months">
-          <div class="history-bars">${bars}</div>
-          ${extremes}
+      <section class="year-part">
+        <h4>Month by month <small>${up} of ${months.length} went up</small></h4>
+        <div class="year-months">${bars}</div>
+      </section>`;
+  }
+
+  // Next to your own return: what the funds you hold did, each counted for
+  // what you have in it.
+  function yearPricesText(snapshot) {
+    const held = yearFunds(snapshot).filter((f) => f.value > 0.5 && f.pricePct != null);
+    const value = held.reduce((sum, f) => sum + f.value, 0);
+    // Without a price from before the year for most of it, it says nothing.
+    if (!value || value < snapshot.total_value_eur * 0.9) return '';
+    const pct = held.reduce((sum, f) => sum + f.pricePct * f.value, 0) / value;
+    return `The funds you hold: <b class="${numberClass(pct)}">${formatPct(pct)}</b>`;
+  }
+
+  // Per fund: what its price did, next to what it made you. Held and sold
+  // together, over every broker.
+  function yearFunds(snapshot) {
+    const tickers = tickerIndex();
+    // Also what was sold since: its ticker joins it to the same fund elsewhere.
+    for (const h of state.performanceHoldings) {
+      const key = h.key.replace(/-sold$/, '');
+      if (h.yahoo_ticker && !tickers.has(key)) tickers.set(key, h.yahoo_ticker);
+    }
+    const funds = new Map();
+    for (const h of snapshot?.holdings || []) {
+      const id = tickers.get(holdingKey(h)) || h.isin || holdingKey(h);
+      if (!funds.has(id)) funds.set(id, { name: h.name, keys: [], value: 0, gain: 0, base: 0, pricePct: null, price: null, currency: h.currency });
+      const fund = funds.get(id);
+      fund.keys.push(holdingKey(h));
+      fund.value += h.closed ? 0 : h.total_value_eur || 0;
+      fund.pricePct = fund.pricePct ?? h.price_change_pct ?? null;
+      fund.price = fund.price ?? h.price ?? null;
+      fund.gain += (h.period_change_eur || 0) + (h.period_sold?.eur || 0);
+      // Percentages add up through the amounts they were taken of.
+      fund.base += (h.period_base_eur || 0) + (h.period_sold?.base_eur || 0);
+    }
+    return [...funds.values()]
+      .map((f) => ({ ...f, pct: f.base > 0 ? (f.gain / f.base) * 100 : null }))
+      .sort((a, b) => b.gain - a.gain);
+  }
+
+  function yearFundsHtml(span, review) {
+    const title = 'Fund by fund';
+    if (review.error) return `<section class="year-part"><h4>${title}</h4><div class="muted-empty">Could not load the funds.</div></section>`;
+    if (!review.snapshot) return yearWaiting(title);
+    const funds = yearFunds(review.snapshot);
+    if (!funds.length) return '';
+    const largest = Math.max(...funds.map((f) => Math.abs(f.gain)), 1);
+    return `
+      <section class="year-part">
+        <h4>${title} <small>what the price did, and what it made you</small></h4>
+        <div class="year-funds">
+          <div class="year-funds-head"><span></span><span>Price</span><span>Your result</span></div>
+          ${funds.map((f) => {
+            // One line: what it is worth, or why it went the other way.
+            const against = f.value > 0.5 && f.pricePct * f.gain < 0;
+            const meta = (against && boughtText(fundOrders(f.keys, span.start.date || '', span.end.date), f.price, f.currency))
+              || (f.value > 0.5 ? `${formatEur(f.value)} ${span.partial ? 'now' : 'at the end'}` : 'All sold');
+            return `
+              <div>
+                <span class="year-fund-name"><strong title="${escapeHtml(f.name)}">${escapeHtml(positionTitle(f.name))}</strong><small>${meta}</small></span>
+                <b class="year-fund-price ${numberClass(f.pricePct)}"><small>Price</small>${f.pricePct != null ? formatPct(f.pricePct) : '—'}</b>
+                <span class="year-track${f.gain < 0 ? ' is-loss' : ' is-gain'}" aria-hidden="true"><i style="width:${(Math.abs(f.gain) / largest) * 100}%"></i></span>
+                <b class="${numberClass(f.gain)}">${formatSignedEur(f.gain)}${f.pct != null ? `<small>${formatPct(f.pct)}</small>` : ''}</b>
+              </div>`;
+          }).join('')}
         </div>
       </section>`;
   }
 
   function yearTradesHtml(review) {
-    const kicker = '<div class="settings-kicker">Buys and sells at DEGIRO</div>';
-    if (review.error) return `<section class="settings-section">${kicker}<div class="muted-empty">Could not load the trades.</div></section>`;
     const t = review.trades;
-    if (!t) return `<section class="settings-section">${kicker}<div class="settings-group year-loading" aria-busy="true"><span></span><span></span><span></span></div></section>`;
-    if (!t.buys.count && !t.sells.count) return `<section class="settings-section">${kicker}<div class="muted-empty">No trades this year.</div></section>`;
-    const orders = t.buys.count + t.sells.count;
-    const products = t.products.map((p) => {
-      const parts = [
-        p.buys.count ? `bought ${formatEur(p.buys.eur)}` : '',
-        p.sells.count ? `sold ${formatEur(p.sells.eur)}` : '',
-      ].filter(Boolean).join(' · ');
-      return `
-        <div class="year-product">
-          ${positionAvatar(p.name)}
-          <span><strong title="${escapeHtml(p.name)}">${escapeHtml(positionTitle(p.name))}</strong><small>${parts}</small></span>
-          <span class="tax-num">${p.buys.count + p.sells.count}×</span>
-        </div>`;
-    }).join('');
+    if (!t || (!t.buys.count && !t.sells.count)) return '';
+    const orders = (n) => `${n} order${n === 1 ? '' : 's'}`;
+    const item = (label, value, note) => `<div><span class="summary-label">${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     return `
-      <section class="settings-section">
-        ${kicker}
-        <div class="settings-group">
-          ${yearRow('Bought', formatEur(t.buys.eur), { note: `${t.buys.count} order${t.buys.count === 1 ? '' : 's'} on ${t.buy_days} day${t.buy_days === 1 ? '' : 's'}` })}
-          ${t.sells.count ? yearRow('Sold', formatEur(t.sells.eur), { note: `${t.sells.count} order${t.sells.count === 1 ? '' : 's'}` }) : ''}
-          ${yearRow('Fees', formatEur(t.fees), { note: orders ? `${formatEur(t.fees / orders)} per order on average` : '' })}
-        </div>
-        ${products ? `<div class="settings-group year-products">${products}</div>` : ''}
-      </section>`;
-  }
-
-  function yearHoldingsHtml(span, review) {
-    const kicker = `<div class="settings-kicker">${span.partial ? 'Positions now' : `Positions on ${formatDayAs(span.end.date, { day: 'numeric', month: 'short' }, 'en-GB')}`}</div>`;
-    if (review.error) return '';
-    if (!review.holdings) return `<section class="settings-section">${kicker}<div class="settings-group year-loading" aria-busy="true"><span></span><span></span></div></section>`;
-    if (!review.holdings.length) return '';
-    const total = review.holdings.reduce((s, h) => s + (h.value || 0), 0);
-    const rows = review.holdings.map((h) => {
-      const share = total > 0 ? ((h.value || 0) / total) * 100 : 0;
-      const change = h.changeEur != null
-        ? `<small class="${numberClass(h.changeEur)}">${formatSignedEur(h.changeEur)}${h.changePct != null ? ` · ${formatPct(h.changePct)}` : ''}</small>`
-        : '';
-      return `
-        <div class="year-product">
-          ${positionAvatar(h.name)}
-          <span><strong title="${escapeHtml(h.name)}">${escapeHtml(positionTitle(h.name))}</strong><small>${formatShares(h.shares)} shares · ${share.toFixed(1)}%</small></span>
-          <span class="year-product-value"><strong class="tax-num">${formatEur(h.value)}</strong>${change}</span>
-        </div>`;
-    }).join('');
-    return `
-      <section class="settings-section">
-        ${kicker}
-        <div class="settings-group year-products">${rows}</div>
-        <p class="settings-hint">The change is this year's market result per position, buys and sales left out.</p>
-      </section>`;
-  }
-
-  function yearTaxHtml(year) {
-    const data = state.capitalGains;
-    if (!data || year < Number(data.rules.start.slice(0, 4))) return '';
-    const totals = taxTotals(year);
-    const { rules } = data;
-    const carry = totals.exemption.carry;
-    return `
-      <section class="settings-section">
-        <div class="settings-kicker">Capital gains tax</div>
-        <div class="settings-group">
-          ${yearRow('Gains on sales', formatSignedEur(totals.gains), { valueCls: numberClass(totals.gains) })}
-          ${yearRow('Losses on sales', formatSignedEur(totals.losses), { valueCls: numberClass(totals.losses) })}
-          ${totals.adjustment ? yearRow('Other brokers', formatSignedEur(totals.adjustment), { valueCls: numberClass(totals.adjustment) }) : ''}
-          ${yearRow('Net result', formatSignedEur(totals.net), { cls: 'is-total', valueCls: numberClass(totals.net) })}
-          ${yearRow('Exemption', `−${formatEur(totals.exemption.amount)}`, { note: carry ? `${formatCompactEur(rules.exemption)} + ${formatCompactEur(carry)} carried over` : 'Per person, per year' })}
-          ${yearRow('Exemption used', formatEur(Math.min(totals.exemption.amount, Math.max(0, totals.net))), { note: `${formatEur(totals.exemptionLeft)} more in gains stays tax-free this year` })}
-          ${yearRow(`Tax at ${Math.round(rules.rate * 100)}%`, formatEur(totals.tax), { cls: `is-total${totals.tax > 0.005 ? ' is-due' : ''}` })}
+      <section class="year-part">
+        <h4>Your orders at DEGIRO</h4>
+        <div class="year-orders">
+          ${item('Bought', formatEur(t.buys.eur), orders(t.buys.count))}
+          ${item('Sold', formatEur(t.sells.eur), orders(t.sells.count))}
+          ${item('Fees', formatEur(t.fees), `${formatEur(t.fees / (t.buys.count + t.sells.count))} an order`)}
         </div>
       </section>`;
   }
 
-  // ─── For the return: every sale and every open lot, FIFO ───────────
+  // ── For the return: the answer, what to do, and the proof (FIFO) ──
+
+  function isTaxedYear(year) {
+    return Boolean(state.capitalGains) && year >= Number(state.capitalGains.rules.start.slice(0, 4));
+  }
+
+  function yearAnswerHtml(span) {
+    const { year } = span;
+    if (!isTaxedYear(year)) return '';
+    const t = taxTotals(year);
+    const due = t.tax > 0.005;
+    const text = due
+      ? `${formatEur(t.net)} net gain, ${formatEur(t.taxable)} of it above the ${formatCompactEur(t.exemption.amount)} exemption.`
+      : t.net > 0.005 ? `${formatEur(t.net)} net gain stays under the ${formatCompactEur(t.exemption.amount)} exemption.`
+        : t.gains || t.losses ? `Your sales ended ${formatEur(Math.abs(t.net))} in the red, so there is nothing to tax.` : 'You sold nothing, so there is nothing to tax.';
+    return `
+      <section class="year-hero">
+        <div>
+          <span class="summary-label">Tax on gains${span.partial ? ' so far' : ''}</span>
+          <strong class="${due ? 'is-due' : ''}">${formatEurHtml(t.tax)}</strong>
+          <span>${text}</span>
+        </div>
+      </section>`;
+  }
 
   function perShareEur(value) {
     if (state.hideAmounts) return HIDDEN_EUR;
@@ -252,54 +284,62 @@
       .slice().sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  function yearSalesHtml(year, review) {
-    const data = state.capitalGains;
-    if (!data || year < Number(data.rules.start.slice(0, 4))) return '';
-    const kicker = `<div class="settings-kicker year-kicker-row"><span>Sales in ${year}, share by share</span>${review.books ? '<button type="button" class="btn btn-ghost btn-tiny" data-year-csv="sales">CSV</button>' : ''}</div>`;
-    if (!review.books) {
-      return review.error ? '' : `<section class="settings-section">${kicker}<div class="settings-group year-loading" aria-busy="true"><span></span><span></span></div></section>`;
-    }
-    const sales = yearSales(review, year);
-    if (!sales.length) return `<section class="settings-section">${kicker}<div class="muted-empty">No sales in ${year}.</div></section>`;
-    const cards = sales.map((sale) => {
-      const pieces = sale.pieces.map((piece) => {
-        const capped = piece.method === 'historical' && piece.gain_eur === 0;
-        return `
-          <div class="year-piece">
-            <span class="year-piece-what">
-              <strong>${formatShareCount(piece.qty)} bought ${formatDay(piece.acquired)}</strong>
-              <small>Basis ${perShareEur(piece.qty ? piece.basis_eur / piece.qty : 0)} a share · ${escapeHtml(TAX_BASIS_LABELS[piece.method] || piece.method)}${capped ? ', gain capped at €0' : ''}</small>
-              <small>Sold for ${formatEur(piece.proceeds_eur)} − basis ${formatEur(piece.basis_eur)}${piece.photo_basis_eur != null && piece.method !== 'photo' ? ` · 31 Dec 2025 value ${formatEur(piece.photo_basis_eur)}` : ''}</small>
-            </span>
-            <span class="tax-num ${numberClass(piece.gain_eur)}">${formatSignedEur(piece.gain_eur)}</span>
-          </div>`;
-      }).join('');
-      return `
-        <div class="year-sale">
-          <div class="year-sale-head">
-            ${positionAvatar(sale.name)}
-            <span>
-              <strong title="${escapeHtml(sale.name)}">${escapeHtml(positionTitle(sale.name))}</strong>
-              <small>${formatDay(sale.date)} · ${formatShareCount(sale.quantity)} at ${formatPrice(sale.price, sale.currency)}${sale.isin ? ` · ${escapeHtml(sale.isin)}` : ''}</small>
-            </span>
-            <span class="year-product-value"><strong class="tax-num ${numberClass(sale.gain_eur)}">${formatSignedEur(sale.gain_eur)}</strong><small>${formatEur(sale.proceeds_eur)} sold</small></span>
-          </div>
-          ${pieces}
-        </div>`;
-    }).join('');
-    const sum = (key) => sales.reduce((s, x) => s + (x[key] || 0), 0);
-    const gains = sales.flatMap((x) => x.pieces).reduce((s, p) => s + Math.max(0, p.gain_eur), 0);
-    const losses = sales.flatMap((x) => x.pieces).reduce((s, p) => s + Math.min(0, p.gain_eur), 0);
+  const csvButton = (kind) => `<button type="button" class="btn btn-outline btn-tiny" data-year-csv="${kind}">Download CSV</button>`;
+
+  function yearProofHtml({ name, isin, note, figure, figureClass = '', figureNote, table, open = false }) {
     return `
-      <section class="settings-section">
-        ${kicker}
-        <div class="year-sales">${cards}</div>
-        <div class="settings-group year-sales-total">
-          ${yearRow(`${sales.length} sale${sales.length === 1 ? '' : 's'}`, formatEur(sum('proceeds_eur')), { note: 'Sold for, gross before fees' })}
-          ${yearRow('Tax basis', `−${formatEur(sum('basis_eur'))}`, { note: 'Oldest shares first (FIFO)' })}
-          ${yearRow('Gains', formatSignedEur(gains), { valueCls: numberClass(gains) })}
-          ${yearRow('Losses', formatSignedEur(losses), { valueCls: numberClass(losses) })}
-          ${yearRow('Net result', formatSignedEur(gains + losses), { cls: 'is-total', valueCls: numberClass(gains + losses) })}
+      <details class="year-proof"${open ? ' open' : ''}>
+        <summary>
+          ${CHEVRON_SVG}
+          <span><strong title="${escapeHtml(name)}">${escapeHtml(positionTitle(name))}</strong><small>${note}</small></span>
+          <span class="year-proof-figure"><strong class="${figureClass}">${figure}</strong><small>${figureNote}</small></span>
+        </summary>
+        <div class="year-table">${isin ? `<p>${escapeHtml(isin)}</p>` : ''}${table}</div>
+      </details>`;
+  }
+
+  const yearTable = (head, rows) => `
+    <table>
+      <thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td data-label="${head[i]}">${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table>`;
+
+  function yearSalesHtml(year, review) {
+    if (!isTaxedYear(year)) return '';
+    const title = 'Your sales';
+    if (!review.books) return review.error ? '' : yearWaiting(title);
+    const sales = yearSales(review, year);
+    if (!sales.length) return '';
+    const byFund = new Map();
+    for (const sale of sales) byFund.set(sale.key, [...(byFund.get(sale.key) || []), sale]);
+    const sum = (list, key) => list.reduce((s, x) => s + (x[key] || 0), 0);
+    const gain = sum(sales, 'gain_eur');
+    const funds = [...byFund.values()].map((list) => {
+      const rows = list.flatMap((sale) => sale.pieces.map((p) => [
+        `${formatDay(sale.date)}<small>at ${formatPrice(sale.price, sale.currency)}</small>`,
+        formatShares(p.qty),
+        formatDay(p.acquired),
+        `${formatEur(p.basis_eur)}<small>${perShareEur(p.qty ? p.basis_eur / p.qty : 0)} · ${escapeHtml(TAX_BASIS_LABELS[p.method] || p.method)}${p.method === 'historical' && p.gain_eur === 0 ? ', gain capped at €0' : ''}</small>`,
+        formatEur(p.proceeds_eur),
+        `<b class="${numberClass(p.gain_eur)}">${formatSignedEur(p.gain_eur)}</b>`,
+      ]));
+      const total = sum(list, 'gain_eur');
+      return yearProofHtml({
+        name: list[0].name,
+        isin: list[0].isin,
+        note: `${list.length} sale${list.length === 1 ? '' : 's'} · ${formatShareCount(sum(list, 'quantity'))}`,
+        figure: formatSignedEur(total),
+        figureClass: numberClass(total),
+        figureNote: `sold for ${formatEur(sum(list, 'proceeds_eur'))}`,
+        table: yearTable(['Sold', 'Shares', 'Bought', 'Tax basis', 'Sold for', 'Result'], rows),
+      });
+    }).join('');
+    return `
+      <section class="year-part">
+        <h4>${title} <small>oldest shares first, before fees</small>${csvButton('sales')}</h4>
+        <div class="year-proofs">
+          ${funds}
+          <div class="year-proof-total"><span>Sold for ${formatEur(sum(sales, 'proceeds_eur'))}, tax basis ${formatEur(sum(sales, 'basis_eur'))}</span><strong class="${numberClass(gain)}">${formatSignedEur(gain)}</strong></div>
         </div>
       </section>`;
   }
@@ -307,39 +347,29 @@
   function yearLotsHtml(span, review) {
     const books = review.books;
     if (!books?.positions?.length) return '';
-    const day = `${span.year}-12-31`;
     const photoYear = state.capitalGains && span.year === Number(state.capitalGains.rules.start.slice(0, 4)) - 1;
-    const positions = books.positions.filter((p) => p.lots?.length);
-    const rows = positions.map((p) => {
-      const value = p.price_eur != null ? p.shares * p.price_eur : null;
-      const lots = p.lots.map((lot) => `
-        <div class="year-piece">
-          <span class="year-piece-what">
-            <strong>${formatShareCount(lot.qty)} bought ${formatDay(lot.acquired)}</strong>
-            <small>Paid ${perShareEur(lot.cost_per_share_eur)} a share${lot.photo_per_share_eur != null ? ` · 31 Dec 2025 value ${perShareEur(lot.photo_per_share_eur)}` : ''}</small>
-          </span>
-          <span class="tax-num">${formatEur(lot.qty * lot.cost_per_share_eur)}</span>
-        </div>`).join('');
-      return `
-        <details class="year-sale year-lots" ${photoYear ? 'open' : ''}>
-          <summary class="year-sale-head">
-            ${positionAvatar(p.name)}
-            <span>
-              <strong title="${escapeHtml(p.name)}">${escapeHtml(positionTitle(p.name))}</strong>
-              <small>${formatShareCount(p.shares)} in ${p.lots.length} lot${p.lots.length === 1 ? '' : 's'}${p.isin ? ` · ${escapeHtml(p.isin)}` : ''}</small>
-            </span>
-            <span class="year-product-value"><strong class="tax-num">${value != null ? formatEur(value) : '—'}</strong><small>${p.price_eur != null ? `at ${perShareEur(p.price_eur)}` : ''}</small></span>
-          </summary>
-          ${lots}
-        </details>`;
+    const rows = books.positions.filter((p) => p.lots?.length).map((p) => {
+      const photo = p.lots.some((lot) => lot.photo_per_share_eur != null);
+      return yearProofHtml({
+        name: p.name,
+        isin: p.isin,
+        note: `${formatShareCount(p.shares)} · ${p.lots.length} purchase${p.lots.length === 1 ? '' : 's'}`,
+        figure: p.price_eur != null ? formatEur(p.shares * p.price_eur) : '—',
+        figureNote: p.price_eur != null ? `${perShareEur(p.price_eur)} a share` : '',
+        table: yearTable(['Bought', 'Shares', 'Paid a share', ...(photo ? ['On 31 Dec 2025'] : []), 'Paid'], p.lots.map((lot) => [
+          formatDay(lot.acquired),
+          formatShares(lot.qty),
+          perShareEur(lot.cost_per_share_eur),
+          ...(photo ? [lot.photo_per_share_eur != null ? perShareEur(lot.photo_per_share_eur) : '—'] : []),
+          formatEur(lot.qty * lot.cost_per_share_eur),
+        ])),
+      });
     }).join('');
     return `
-      <section class="settings-section">
-        <div class="settings-kicker year-kicker-row"><span>${photoYear ? 'The 31 Dec 2025 photo' : span.partial ? 'Open lots today' : `Open lots on ${formatDay(day)}`}</span><button type="button" class="btn btn-ghost btn-tiny" data-year-csv="lots">CSV</button></div>
-        <div class="year-sales">${rows}</div>
-        <p class="settings-hint">${photoYear
-          ? 'What you held when the capital gains tax started, oldest first. Shares bought before 2026 count at the higher of this value and, until 2030, their purchase price.'
-          : 'Oldest first: the next sale takes the top lot of each position first. DEGIRO shares only, other brokers are not in these books.'}</p>
+      <section class="year-part">
+        <h4>${photoYear ? 'What you held on 31 Dec 2025' : span.partial ? 'What you still hold' : `What you held on 31 Dec ${span.year}`} <small>at DEGIRO</small>${csvButton('lots')}</h4>
+        <div class="year-proofs">${rows}</div>
+        ${photoYear ? '<p class="year-note">The capital gains tax starts from these values. Keep them: shares bought before 2026 count at this value or, until 2030, at their purchase price when that was higher.</p>' : ''}
       </section>`;
   }
 
@@ -377,38 +407,41 @@
   }
 
   // Reminders, not advice: what a Belgian resident with a DEGIRO account
-  // usually has to look at for the return of this income year.
+  // usually has to look at for the return of this income year. One line
+  // each; the why unfolds.
   function yearChecklistHtml(year) {
-    const data = state.capitalGains;
-    const gainsYear = data && year >= Number(data.rules.start.slice(0, 4));
-    const totals = gainsYear ? taxTotals(year) : null;
+    const totals = isTaxedYear(year) ? taxTotals(year) : null;
+    const due = totals?.tax > 0.005;
     const items = [
       {
-        title: 'Foreign account',
+        state: 'do', label: 'Do this', title: 'Mention your foreign account',
         text: 'DEGIRO holds your account abroad. Mention the foreign account in your return, and report it once to the National Bank’s Central Point of Contact if you have not yet.',
       },
-      gainsYear && {
-        title: 'Capital gains',
+      totals && {
+        state: due ? 'do' : 'ok', label: due ? 'Do this' : 'Nothing to pay', title: due ? `Declare ${formatEur(totals.taxable)} of gains` : 'Capital gains',
         text: totals.net > 0.005
-          ? `${formatEur(totals.net)} net gain realised in ${year}${totals.tax > 0.005 ? `, ${formatEur(totals.taxable)} above the exemption: about ${formatEur(totals.tax)} tax` : ', within the exemption'}. Unless DEGIRO withheld the tax, the gain goes in your return. The sales above, share by share, are the detail behind it.`
+          ? `${formatEur(totals.net)} net gain realised in ${year}${due ? `, ${formatEur(totals.taxable)} above the exemption: about ${formatEur(totals.tax)} tax. Unless DEGIRO withheld the tax, the gain goes in your return. Your sales below are the detail behind it.` : ', within the exemption.'}`
           : `No net gain realised in ${year}, so no tax. An unused exemption can carry over to next year; check in your return how to claim it.`,
       },
       {
-        title: 'Dividends',
+        state: 'check', label: 'Check', title: 'Did anything pay a dividend?',
         text: 'Accumulating funds pay none. If anything did pay a dividend, DEGIRO withholds no Belgian tax on it, so it goes in your return.',
       },
       {
-        title: 'Stock exchange tax',
-        text: 'DEGIRO pays the TOB for Belgian customers on every order. Nothing to do.',
+        state: 'ok', label: 'Done for you', title: 'Stock exchange tax',
+        text: 'DEGIRO pays the TOB for Belgian customers on every order.',
       },
     ].filter(Boolean);
     return `
-      <section class="settings-section">
-        <div class="settings-kicker">For your ${year + 1} tax return</div>
-        <ol class="year-checklist">
-          ${items.map((item) => `<li><strong>${item.title}</strong><span>${item.text}</span></li>`).join('')}
-        </ol>
-        <p class="settings-hint">A reminder of what to look at, not tax advice. Check Tax-on-web or an accountant for your situation.</p>
+      <section class="year-part">
+        <h4>For your ${year + 1} return <small>a reminder, not tax advice</small></h4>
+        <div class="year-todo">
+          ${items.map((item) => `
+            <details>
+              <summary><i class="is-${item.state}">${item.state === 'ok' ? TICK_SVG : ''}</i><strong>${item.title}</strong><span class="is-${item.state}">${item.label}</span>${CHEVRON_SVG}</summary>
+              <p>${item.text}</p>
+            </details>`).join('')}
+        </div>
       </section>`;
   }
 
@@ -434,11 +467,22 @@
         downloadYearCsv(csv.dataset.yearCsv);
         return;
       }
+      const tab = e.target.closest('[data-year-tab]');
+      if (tab) {
+        state.yearTab = tab.dataset.yearTab;
+        $('year-body').querySelectorAll('[data-year-tab]').forEach((btn) => {
+          btn.classList.toggle('active', btn === tab);
+          btn.setAttribute('aria-pressed', String(btn === tab));
+        });
+        $('year-body').querySelectorAll('.year-side').forEach((side, i) => side.classList.toggle('is-off', (i === 1) !== (state.yearTab === 'tax')));
+        syncSegIndicator(tab.parentElement);
+        return;
+      }
       const pick = e.target.closest('[data-year-review-year]');
       if (!pick) return;
       const year = Number(pick.dataset.yearReviewYear);
       if (year === state.yearReview?.year) return;
-      state.yearReview = yearReviewFromHere(year) || { year, trades: null, holdings: null, books: null, error: false };
+      state.yearReview = yearReviewFromHere(year) || { year, trades: null, snapshot: null, books: null, error: false };
       renderYearReview();
       const body = $('year-body').closest('.dialog-body');
       if (body) body.scrollTop = 0;
@@ -447,6 +491,6 @@
     document.addEventListener('click', (e) => {
       const open = e.target.closest('[data-open-year-review]');
       if (!open) return;
-      openYearReview(Number(open.dataset.openYearReview) || state.taxYear || null);
+      openYearReview(Number(open.dataset.openYearReview) || state.taxYear || null, open.dataset.yearSide);
     });
   }

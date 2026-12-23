@@ -1,6 +1,8 @@
   // ─── Capital gains tax ─────────────────────────────────────────────
   // The server walks every sale FIFO against its tax basis; the saldo, the
   // exemption and what-if sales are worked out here so they react instantly.
+  // The page has two sides: Actual (what you sold and what it costs) and What
+  // if, where you pull shares out of a position and watch the tax move.
   const TAX_ADJUST_KEY = 'taxAdjustments';
   const TAX_SIMS_KEY = 'taxSimulations';
 
@@ -111,6 +113,21 @@
     };
   }
 
+  // The same sales per fund: a hundred partial fills read as one line.
+  function taxSalesByFund(year) {
+    const funds = new Map();
+    (state.capitalGains?.sales || []).forEach((sale, index) => {
+      if (sale.year !== year) return;
+      if (!funds.has(sale.key)) funds.set(sale.key, { key: sale.key, name: sale.name, gain: 0, proceeds: 0, quantity: 0, sales: [] });
+      const fund = funds.get(sale.key);
+      fund.gain += sale.gain_eur;
+      fund.proceeds += sale.proceeds_eur;
+      fund.quantity += sale.quantity;
+      fund.sales.push({ sale, index });
+    });
+    return [...funds.values()].sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
+  }
+
   function taxAdjustment(year) {
     return Number(readStored(TAX_ADJUST_KEY, {})[year]) || 0;
   }
@@ -169,19 +186,8 @@
     return wholeShares(position) ? Math.floor(best + 1e-9) : Math.floor(best * 1e4) / 1e4;
   }
 
-  function taxAvailable(key, sims = state.taxSims) {
-    return remainingLots(key, sims).reduce((s, lot) => s + lot.qty, 0);
-  }
-
   function roundSimQty(position, qty) {
     return wholeShares(position) ? Math.floor(qty + 1e-9) : Math.floor(qty * 1e4 + 1e-6) / 1e4;
-  }
-
-  function draftTaxSim() {
-    const position = taxPosition(state.taxSimKey);
-    if (!position || position.price_eur == null) return null;
-    const qty = Math.min(state.taxDraftQty || 0, taxAvailable(position.key));
-    return qty > 0 ? { key: position.key, qty } : null;
   }
 
   // €860 · €9.6k · €60.3k
@@ -206,132 +212,6 @@
         <span><strong>${formatShareCount(piece.qty)} · bought ${formatDay(piece.acquired)}</strong><small>Basis ${formatBasis(piece)} · ${escapeHtml(label)}${capped ? ', gain capped at €0' : ''}</small></span>
         ${pieces.length > 1 ? `<span class="tax-num ${numberClass(piece.gain_eur)}">${formatSignedEur(piece.gain_eur)}</span>` : '<span></span>'}
       </div>`;
-  }
-
-  function renderTaxYearButtons(years) {
-    const seg = $('tax-year');
-    seg.hidden = years.length < 2;
-    seg.innerHTML = years.map((y) => `<button type="button" data-tax-year="${y}" class="${y === state.taxYear ? 'active' : ''}">${y}</button>`).join('');
-    syncSegIndicator(seg);
-  }
-
-  function renderTaxSummary(year, realised, withPlan, hasPlan) {
-    const { rules } = state.capitalGains;
-    const shown = hasPlan ? withPlan : realised;
-    const exemption = shown.exemption.amount;
-    const share = (value) => Math.min(100, Math.max(0, (value / exemption) * 100));
-    const real = share(Math.max(0, realised.net));
-    const planned = Math.max(0, share(Math.max(0, withPlan.net)) - real);
-    const due = shown.tax > 0.005;
-    const status = due
-      ? `<span class="tax-status is-due">${formatEur(shown.tax)} tax</span><span class="summary-horizon">on ${formatEur(shown.taxable)} over the exemption</span>`
-      : `<span class="tax-status">No tax due</span><span class="summary-horizon">${formatEur(shown.exemptionLeft)} tax-free left</span>`;
-    const item = (label, value, cls = '') => `
-      <span class="summary-item">
-        <span class="summary-item-label">${label}</span>
-        <span class="summary-item-figures"><span class="summary-item-value ${cls}">${formatNetHtml(value)}</span></span>
-      </span>`;
-    $('tax-summary').innerHTML = `
-      <div class="summary">
-        <div class="summary-main">
-          <div class="summary-label">Net result ${year}${hasPlan ? ' · with plan' : ''}</div>
-          <div class="summary-value${shown.net < 0 ? ' negative' : ''}" data-num="tax-net" data-format="netHtml" data-value="${shown.net}">${formatNetHtml(shown.net)}</div>
-          <div class="summary-change">${status}</div>
-        </div>
-        <div class="summary-secondary tax-secondary">
-          ${item('Realised', realised.net, numberClass(realised.net))}
-          ${item(`Tax ${Math.round(rules.rate * 100)}%`, shown.tax)}
-        </div>
-        <div class="tax-meter${due ? ' is-over' : ''}" role="img" aria-label="${Math.round(share(Math.max(0, shown.net)))}% of the exemption used">
-          <span class="tax-meter-real" style="width:${real}%"></span>
-          <span class="tax-meter-plan" style="left:${real}%;width:${hasPlan ? planned : 0}%"></span>
-        </div>
-        <div class="tax-meter-scale"><span>Exemption used</span><span>${formatEur(Math.min(exemption, Math.max(0, shown.net)))} of ${formatCompactEur(exemption)}</span></div>
-      </div>`;
-    compactHeaders.tax = { value: shown.net, change: null, signed: true };
-  }
-
-  function renderTaxBreakdown(realised, withPlan, hasPlan) {
-    const { rules } = state.capitalGains;
-    const shown = hasPlan ? withPlan : realised;
-    const money = (value, signed) => (signed ? formatSignedEur(value) : formatEur(value));
-    const row = (label, value, before, { signed = true, sign = '', note = '', cls = '' } = {}) => {
-      const changed = hasPlan && Math.abs(value - before) > 0.005;
-      return `
-        <div class="settings-row settings-row-static tax-row ${cls}">
-          <span><strong>${label}</strong>${note ? `<small>${note}</small>` : ''}</span>
-          <span class="tax-row-value">
-            <span class="tax-num ${signed ? numberClass(value) : ''}">${sign}${money(value, signed)}</span>
-            ${changed ? `<small>was ${sign}${money(before, signed)}</small>` : ''}
-          </span>
-        </div>`;
-    };
-    const carry = shown.exemption.carry;
-    $('tax-breakdown').innerHTML = `
-      ${row('Gains on sales', shown.gains, realised.gains)}
-      ${row('Losses on sales', shown.losses, realised.losses, { note: 'Offset against gains of the same year' })}
-      ${shown.adjustment ? row('Other brokers', shown.adjustment, realised.adjustment) : ''}
-      ${row('Net result', shown.net, realised.net, { cls: 'is-total' })}
-      ${row('Exemption', shown.exemption.amount, realised.exemption.amount, { signed: false, sign: '−', note: carry ? `${formatCompactEur(rules.exemption)} + ${formatCompactEur(carry)} carried over` : 'Per person, per year' })}
-      ${row('Taxable', shown.taxable, realised.taxable, { signed: false })}
-      ${row(`Tax at ${Math.round(rules.rate * 100)}%`, shown.tax, realised.tax, { signed: false, cls: `is-total${shown.tax > 0.005 ? ' is-due' : ''}` })}`;
-  }
-
-  function taxListRow({ name, meta, value, valueCls = '', sub = '', attrs = '', trailing = '', cls = '' }) {
-    return `
-      <div class="tax-list-row ${cls}" ${attrs}>
-        <div class="with-avatar">
-          ${positionAvatar(name)}
-          <div class="with-avatar-text">
-            <div class="holding-name" title="${escapeHtml(name)}">${escapeHtml(positionTitle(name))}</div>
-            <div class="holding-meta">${meta}</div>
-          </div>
-        </div>
-        <div class="tax-list-value">
-          <div class="value-main tax-num ${valueCls}">${value}</div>
-          ${sub ? `<span class="holding-shares">${sub}</span>` : ''}
-        </div>
-        ${trailing}
-      </div>`;
-  }
-
-  function renderTaxSales(year) {
-    const sales = state.capitalGains.sales.filter((s) => s.year === year);
-    $('tax-sales-title').textContent = `Sales in ${year}`;
-    const warnings = (state.capitalGains.warnings || []).map((w) => `<p class="tax-warning">${escapeHtml(w)}</p>`).join('');
-    $('tax-sales').innerHTML = warnings + (sales.length
-      ? sales.map((sale) => taxListRow({
-        name: sale.name,
-        meta: `${formatDay(sale.date)} · ${formatShareCount(sale.quantity)}`,
-        value: formatSignedEur(sale.gain_eur),
-        valueCls: numberClass(sale.gain_eur),
-        sub: `sold ${formatShortEur(sale.proceeds_eur)}`,
-        attrs: `data-tax-sale="${state.capitalGains.sales.indexOf(sale)}" role="button" tabindex="0"`,
-        cls: 'is-clickable',
-      })).join('')
-      : `<div class="muted-empty">No DEGIRO sales in ${year}.</div>`);
-  }
-
-  function renderTaxPlan() {
-    const isCurrent = state.taxYear === currentTaxYear();
-    const simulated = isCurrent ? simulateTaxSales(state.taxSims, state.taxYear) : [];
-    $('tax-plan-panel').hidden = !simulated.length;
-    $('tax-plan').innerHTML = simulated.map((sim, i) => taxListRow({
-      name: sim.position?.name || sim.key,
-      meta: `Sell ${formatShareCount(sim.qty)} · ${formatShortEur(sim.proceeds_eur)}`,
-      value: formatSignedEur(sim.gain_eur),
-      valueCls: numberClass(sim.gain_eur),
-      cls: i === state.taxPlanEnter ? 'is-entering' : '',
-      attrs: `data-tax-plan-row="${i}"`,
-      trailing: `<button class="btn btn-ghost btn-icon tax-plan-remove" type="button" data-tax-sim-remove="${i}" aria-label="Remove from plan">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>`,
-    })).join('');
-    state.taxPlanEnter = -1;
-    $('tax-open-sim').hidden = !isCurrent;
-    $('tax-open-sim-meta').textContent = simulated.length
-      ? `${simulated.length} planned ${simulated.length === 1 ? 'sale' : 'sales'} · add another`
-      : 'See the tax before you sell';
   }
 
   function renderTaxRules() {
@@ -375,279 +255,471 @@
       </section>`;
   }
 
-  // ── Simulate flow: pick a position, then an amount. ──
-  function renderTaxPositions() {
-    const year = state.taxYear;
-    const positions = state.capitalGains.positions.filter((p) => p.price_eur != null);
-    $('tax-sim-positions').innerHTML = positions.length ? positions.map((p) => {
-      const left = taxAvailable(p.key);
-      const free = left > 1e-8 ? Math.min(left, taxFreeQty(p.key, state.taxSims, year)) : 0;
-      const hint = left <= 1e-8 ? 'All in your plan'
-        : free >= left - 1e-8 ? 'All tax-free' : `${formatShares(free)} tax-free`;
-      return `
-        <button class="settings-row tax-pick-row" type="button" data-tax-key="${p.key}"${left <= 1e-8 ? ' disabled' : ''}>
-          ${positionAvatar(p.name)}
-          <span><strong>${escapeHtml(positionTitle(p.name))}</strong><small>${formatShares(roundSimQty(p, left))} shares · ${formatShortEur(left * p.price_eur)}${p.broker ? ` · ${escapeHtml(p.broker)}` : ''}</small></span>
-          <span class="tax-pick-hint${free > 0 ? ' is-free' : ''}">${hint}</span>
-        </button>`;
-    }).join('') : '<div class="muted-empty">No open positions with a price.</div>';
-  }
+  // ── The page ──
 
-  function showTaxStep(step, { back = false } = {}) {
-    const pick = step === 'pick';
-    const target = $(pick ? 'tax-step-pick' : 'tax-step-amount');
-    $('tax-step-pick').hidden = !pick;
-    $('tax-step-amount').hidden = pick;
-    $('tax-sim-back').hidden = pick;
-    const position = taxPosition(state.taxSimKey);
-    $('tax-sim-title').textContent = pick || !position ? 'Simulate a sale' : positionTitle(position.name);
-    const body = target.closest('.dialog-body');
-    if (body) body.scrollTop = 0;
-    target.classList.remove('step-in-forward', 'step-in-back');
-    void target.offsetWidth;
-    target.classList.add(back ? 'step-in-back' : 'step-in-forward');
-    if (!pick) {
-      syncSegIndicator($('tax-sim-mode'));
-      updateTaxSim();
+  // One sale per position; the oldest shares go first either way.
+  function mergedSims(sims) {
+    const byKey = new Map();
+    for (const sim of sims) {
+      if (sim?.key && sim.qty > 0) byKey.set(sim.key, (byKey.get(sim.key) || 0) + sim.qty);
     }
+    return [...byKey].map(([key, qty]) => ({ key, qty }));
   }
 
-  function openTaxSim() {
-    if (!state.capitalGains) return;
-    state.taxDraftQty = 0;
-    $('tax-sim-amount').value = '';
-    renderTaxPositions();
-    showTaxStep('pick');
-    openOverlay('tax-sim-overlay');
+  function simQty(key) {
+    return state.taxSims.find((sim) => sim.key === key)?.qty || 0;
   }
 
-  function syncTaxAmountInput() {
-    const position = taxPosition(state.taxSimKey);
-    const eur = state.taxSimMode === 'eur';
-    $('tax-qty-prefix').hidden = !eur;
-    $('tax-qty-unit').textContent = eur ? '' : (Math.abs(state.taxDraftQty - 1) < 1e-8 ? 'share' : 'shares');
-    const input = $('tax-sim-amount');
-    if (document.activeElement !== input) {
-      if (!state.taxDraftQty || !position) input.value = '';
-      else input.value = eur ? (state.taxDraftQty * position.price_eur).toFixed(2) : String(state.taxDraftQty);
-    }
-    input.style.width = `${Math.max(1, (input.value || input.placeholder).length) + 0.4}ch`;
-    $('tax-sim-mode').querySelectorAll('[data-sim-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.simMode === state.taxSimMode));
-    syncSegIndicator($('tax-sim-mode'));
+  function simsWithout(key) {
+    return state.taxSims.filter((sim) => sim.key !== key);
   }
 
-  function updateTaxSim({ instant = false } = {}) {
-    const year = state.taxYear;
-    const position = taxPosition(state.taxSimKey);
-    if (!position) return;
-    const available = taxAvailable(position.key);
-    const max = wholeShares(position) ? Math.floor(available + 1e-9) : available;
-    const freeQty = Math.min(max, taxFreeQty(position.key, state.taxSims, year));
-    state.taxFreeQty = freeQty;
-    const range = $('tax-sim-range');
-    range.max = String(max || 1);
-    range.step = wholeShares(position) ? '1' : 'any';
-    if (Number(range.value) !== state.taxDraftQty) range.value = String(state.taxDraftQty);
-    const pct = (q) => (max > 0 ? Math.min(100, (q / max) * 100) : 0);
-    const slider = $('tax-slider');
-    slider.style.setProperty('--fill', `${pct(state.taxDraftQty)}%`);
-    slider.style.setProperty('--free', `${pct(freeQty)}%`);
-    slider.style.setProperty('--split', `${state.taxDraftQty > 0 ? Math.min(100, (freeQty / state.taxDraftQty) * 100) : 100}%`);
-    slider.classList.toggle('is-over', state.taxDraftQty > freeQty + 1e-9);
-    $('tax-slider-mark').hidden = !(freeQty > 0 && freeQty < max);
-    $('tax-slider-max').textContent = formatShares(max);
-    $('tax-slider-free-label').textContent = freeQty >= max - 1e-9 ? 'All tax-free' : freeQty > 0 ? `Tax-free up to ${formatShares(freeQty)}` : 'No tax-free room left';
-
-    const quick = [
-      ['25%', roundSimQty(position, max * 0.25)],
-      ['50%', roundSimQty(position, max * 0.5)],
-      ...(freeQty > 0 && freeQty < max ? [['Tax-free', freeQty]] : []),
-      ['All', max],
-    ];
-    $('tax-quick').innerHTML = quick.map(([label, qty]) => `<button type="button" data-tax-qty="${qty}" class="${qty > 0 && Math.abs(qty - state.taxDraftQty) < 1e-8 ? 'active' : ''}">${label}</button>`).join('');
-    syncSegIndicator($('tax-quick'));
-
-    const draft = draftTaxSim();
-    const before = taxTotals(year, simulateTaxSales(state.taxSims, year));
-    const simulated = draft ? simulateTaxSales([...state.taxSims, draft], year) : [];
-    const sim = simulated[simulated.length - 1];
-    const after = draft ? taxTotals(year, simulated) : before;
-    const due = after.tax - before.tax > 0.005;
-    const row = (label, value, note = '') => `<div class="settings-row settings-row-static tax-row"><span><strong>${label}</strong>${note ? `<small>${note}</small>` : ''}</span>${value}</div>`;
-    $('tax-sim-result').innerHTML = [
-      row('Proceeds', `<span class="tax-num" data-num="tax-sim-proceeds" data-format="eur" data-value="${sim?.proceeds_eur || 0}">${formatEur(sim?.proceeds_eur || 0)}</span>`, `@ ${formatPrice(position.price_eur, 'EUR')}`),
-      row('Capital gain', `<span class="tax-num ${numberClass(sim?.gain_eur || 0)}" data-num="tax-sim-gain" data-format="signedEur" data-value="${sim?.gain_eur || 0}">${formatSignedEur(sim?.gain_eur || 0)}</span>`),
-      row('Tax this year', `<span class="tax-num tax-before-after">${draft && due ? `<s>${formatEur(before.tax)}</s>` : ''}<span class="${due ? 'tax-status is-due' : ''}" data-num="tax-sim-tax" data-format="eur" data-value="${after.tax}">${formatEur(after.tax)}</span></span>`, draft ? (due ? `+${formatEur(after.tax - before.tax)} from this sale` : `${formatEur(after.exemptionLeft)} tax-free left after`) : `${formatEur(before.exemptionLeft)} tax-free left`),
-    ].join('');
-    const lots = sim?.pieces || [];
-    $('tax-sim-basis').textContent = lots.length
-      ? `Basis ${lots.map((p) => `${formatBasis(p)} (${TAX_BASIS_LABELS[p.method]}) for ${formatShareCount(p.qty)} bought ${formatDay(p.acquired)}`).join('; ')}.`
-      : '';
-    $('tax-sim-add').disabled = !draft;
-    $('tax-sim-add').textContent = draft ? `Add to plan · ${formatShareCount(draft.qty)}` : 'Add to plan';
-    syncTaxAmountInput();
-    animateNumbers($('tax-sim-result'), { instant });
+  function taxMode() {
+    return state.taxMode === 'what' && state.taxYear === currentTaxYear() ? 'what' : 'actual';
   }
 
-  function setTaxDraftQty(qty, { from = '' } = {}) {
-    const position = taxPosition(state.taxSimKey);
-    if (!position) return;
-    const max = taxAvailable(position.key);
-    const next = Math.max(0, Math.min(max, roundSimQty(position, qty)));
-    const crossed = (state.taxDraftQty <= state.taxFreeQty) !== (next <= state.taxFreeQty);
-    state.taxDraftQty = next;
-    if (from === 'range' && crossed) navigator.vibrate?.(8);
-    updateTaxSim({ instant: from === 'range' || from === 'input' });
+  // Where you stand on the way to the first taxed euro: a loss lies left of
+  // zero, everything past the exemption is taxed.
+  function taxRulerHtml(id) {
+    return `
+      <div class="tax-ruler" id="${id}">
+        <div class="tax-ruler-track" aria-hidden="true">
+          <i class="tax-ruler-over"></i><i class="tax-ruler-fill"></i>
+          <em class="is-zero"></em><em class="is-limit"></em>
+          <b class="is-now"></b><b class="is-what"></b>
+        </div>
+        <div class="tax-ruler-marks"><span class="is-zero">€0</span><span class="is-limit"></span></div>
+      </div>`;
   }
 
-  function updateTaxResults() {
-    const data = state.capitalGains;
-    if (!data) return;
-    const year = state.taxYear;
-    const plan = year === currentTaxYear() ? simulateTaxSales(state.taxSims, year) : [];
-    const realised = taxTotals(year);
-    const withPlan = taxTotals(year, plan);
-    renderTaxSummary(year, realised, withPlan, plan.length > 0);
-    renderTaxBreakdown(realised, withPlan, plan.length > 0);
-    renderTaxPlan();
-    animateNumbers($('tax-summary'));
-    updateCompactHeader();
+  function placeTaxRuler(id, now, what = null) {
+    const el = $(id);
+    if (!el) return;
+    const limit = now.exemption.amount;
+    const nets = [now.net, what?.net ?? now.net];
+    const low = Math.min(0, ...nets);
+    const high = Math.max(limit * 1.15, Math.max(...nets) * 1.06);
+    const from = low < 0 ? low - (high - low) * 0.04 : 0;
+    const at = (value) => `${((value - from) / (high - from)) * 100}%`;
+    const shown = what || now;
+    const set = (name, value) => el.style.setProperty(name, value);
+    set('--zero', at(0));
+    set('--limit', at(limit));
+    set('--now', at(now.net));
+    set('--what', at(shown.net));
+    set('--limit-n', parseFloat(at(limit)));
+    set('--what-n', parseFloat(at(shown.net)));
+    set('--fill-from', at(Math.min(0, shown.net)));
+    set('--fill-to', at(Math.max(0, Math.min(shown.net, limit))));
+    el.classList.toggle('is-loss', shown.net < 0);
+    el.classList.toggle('is-over', shown.net > limit);
+    el.classList.toggle('has-what', Boolean(what));
+    el.classList.toggle('is-far', parseFloat(at(now.net)) > 60);
+    el.querySelector('.tax-ruler-marks .is-limit').textContent = `tax starts at ${formatCompactEur(limit)}`;
   }
 
   function renderTax() {
-    const data = state.capitalGains;
-    if (!data) {
-      $('tax-summary').innerHTML = '<div class="muted-empty">Capital gains appear once transactions are imported.</div>';
+    const page = $('tax-page');
+    if (!page) return;
+    if (!state.capitalGains) {
+      page.innerHTML = '<div class="panel"><div class="panel-body"><div class="muted-empty">Capital gains appear once transactions are imported.</div></div></div>';
+      return;
+    }
+    // Under your finger or while you type nothing is drawn again; it follows
+    // when you let go.
+    const typing = page.contains(document.activeElement) && document.activeElement.type === 'text';
+    if (state.taxPulling || typing) {
+      state.taxStale = true;
       return;
     }
     const years = taxYears();
     if (!years.includes(state.taxYear)) state.taxYear = years.includes(currentTaxYear()) ? currentTaxYear() : years[years.length - 1];
-    $('tax-summary-title').textContent = `Capital gains ${state.taxYear}`;
-    if (document.activeElement !== $('tax-adjust')) $('tax-adjust').value = taxAdjustment(state.taxYear) || '';
-    state.taxSims = state.taxSims.filter((sim) => taxPosition(sim.key));
-    renderTaxYearButtons(years);
+    state.taxSims = mergedSims(state.taxSims)
+      .map((sim) => ({ key: sim.key, qty: Math.min(sim.qty, taxPosition(sim.key)?.price_eur == null ? 0 : taxHeld(sim.key)) }))
+      .filter((sim) => sim.qty > 0);
+    const mode = taxMode();
+    const canSell = state.taxYear === currentTaxYear();
+    // The switches stay in place, so their pill can slide.
+    if (!$('tax-body')) page.innerHTML = '<div class="tax-top" id="tax-top"></div><div id="tax-body"></div>';
+    const top = $('tax-top');
+    setHtml(top, `
+      <div class="seg" id="tax-mode" role="group" aria-label="Show">
+        <button type="button" data-tax-mode="actual">Actual</button>
+        <button type="button" data-tax-mode="what">What if</button>
+      </div>
+      <p id="tax-lead"></p>
+      ${years.length > 1 ? `<div class="seg seg-compact" id="tax-year" role="group" aria-label="Tax year">${years.map((y) => `<button type="button" data-tax-year="${y}">${y}</button>`).join('')}</div>` : ''}`);
+    top.querySelectorAll('[data-tax-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.taxMode === mode);
+      btn.disabled = btn.dataset.taxMode === 'what' && !canSell;
+    });
+    top.querySelectorAll('[data-tax-year]').forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.taxYear) === state.taxYear));
+    top.querySelectorAll('.seg').forEach(syncSegIndicator);
+    $('tax-lead').textContent = mode === 'what'
+      ? 'Pull shares out of a position and see the tax before you sell. Nothing here is a real order.'
+      : 'You pay tax on gains you cashed in, and only above the exemption.';
+    $('tax-body').innerHTML = mode === 'what' ? taxWhatHtml() : taxActualHtml(state.taxYear);
     renderTaxRules();
-    renderTaxSales(state.taxYear);
-    updateTaxResults();
+    if (mode === 'what') updateTaxWhat();
+    else updateTaxActual();
   }
 
-  function saveTaxSims() {
+  // ── Actual ──
+
+  function taxActualHtml(year) {
+    const row = (attrs, icon, title, text) => `
+      <button class="settings-row" type="button" ${attrs}>${planIcon(icon)}<span><strong>${title}</strong><small>${text}</small></span>${PLAN_CHEVRON}</button>`;
+    const warnings = (state.capitalGains.warnings || []).map((w) => `<p class="tax-warning">${escapeHtml(w)}</p>`).join('');
+    return `
+      <div class="panel">
+        <div class="panel-body">
+          <div id="tax-hero"></div>
+          ${taxRulerHtml('tax-ruler')}
+        </div>
+      </div>
+      <div class="tax-columns">
+        <div class="panel">
+          <div class="panel-header"><div><div class="panel-kicker">Where the result comes from</div><h2>Sold in ${year}</h2></div></div>
+          <div class="panel-body tax-funds">${warnings}${taxFundsHtml(year)}</div>
+        </div>
+        <div>
+          <div class="panel">
+            <div class="panel-header"><div><div class="panel-kicker">From result to tax</div><h2>The sum</h2></div></div>
+            <div class="tax-sum">
+              <div><span>Result of your sales</span><b id="tax-sum-sales"></b></div>
+              <label><span>Result at other brokers<small>A loss with a minus</small></span><span class="tax-adjust-field"><em>€</em><input id="tax-adjust" type="text" inputmode="text" autocomplete="off" placeholder="0" value="${taxAdjustment(year) || ''}" aria-label="Realised result at other brokers"></span></label>
+              <div><span>Exemption<small id="tax-sum-carry"></small></span><b id="tax-sum-exemption"></b></div>
+              <div class="is-total"><span>Taxed</span><b id="tax-sum-taxable"></b></div>
+              <div class="is-total"><span>Tax, ${Math.round(state.capitalGains.rules.rate * 100)}%</span><b id="tax-sum-tax"></b></div>
+            </div>
+          </div>
+          <div class="panel tax-links">
+            ${row(`data-open-year-review="${year}" data-year-side="tax"`, '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', 'For your tax return', `Every sale of ${year}, to print or export`)}
+            ${row('data-tax-rules', '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>', 'The rules', 'What counts, what does not')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function taxFundsHtml(year) {
+    const funds = taxSalesByFund(year);
+    if (!funds.length) {
+      return `<div class="muted-empty">You sold nothing in ${year}, so there is nothing to tax. Gains you have not cashed in do not count.</div>`;
+    }
+    const largest = Math.max(...funds.map((f) => Math.abs(f.gain)), 1);
+    return funds.map((fund) => {
+      const one = fund.sales.length === 1;
+      const open = state.taxOpenFunds?.has(fund.key);
+      return `
+        <div class="tax-fund${open ? ' is-open' : ''}">
+          <button type="button" ${one ? `data-tax-sale="${fund.sales[0].index}"` : `data-tax-fund="${escapeHtml(fund.key)}" aria-expanded="${Boolean(open)}"`}>
+            <span class="tax-fund-top"><strong title="${escapeHtml(fund.name)}">${escapeHtml(positionTitle(fund.name))}</strong><b class="${numberClass(fund.gain)}">${formatSignedEur(fund.gain)}</b></span>
+            <span class="tax-fund-bar" aria-hidden="true"><i class="${fund.gain < 0 ? 'is-loss' : ''}" style="width:${(Math.abs(fund.gain) / largest) * 100}%"></i></span>
+            <span class="tax-fund-meta"><small>${formatShareCount(fund.quantity)} for ${formatEur(fund.proceeds)}</small><small>${one ? formatDay(fund.sales[0].sale.date) : `${fund.sales.length} sales`}${CHEVRON_SVG}</small></span>
+          </button>
+          ${open && !one ? `<div class="tax-fund-sales">${fund.sales.map(({ sale, index }) => `
+            <button type="button" data-tax-sale="${index}"><span>${formatDay(sale.date)}</span><span>${formatShareCount(sale.quantity)}</span><b class="${numberClass(sale.gain_eur)}">${formatSignedEur(sale.gain_eur)}</b></button>`).join('')}</div>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  // What the year comes down to: the hero, the ruler and the sum.
+  function updateTaxActual() {
+    const year = state.taxYear;
+    const { rules } = state.capitalGains;
+    const t = taxTotals(year);
+    const due = t.tax > 0.005;
+    const running = year === currentTaxYear();
+    // What the next year gets of the exemption left unused in this one.
+    const unused = Math.max(0, t.exemption.amount - Math.max(0, t.net));
+    const moves = Math.max(0, Math.min(rules.exemptionMax - rules.exemption, unused, t.exemption.carry + rules.exemptionCarryPerYear));
+    const item = (label, value, cls = '') => `
+      <span class="summary-item">
+        <span class="summary-item-label">${label}</span>
+        <span class="summary-item-figures"><span class="summary-item-value ${cls}">${value}</span></span>
+      </span>`;
+    $('tax-hero').innerHTML = `
+      <div class="summary">
+        <div class="summary-main">
+          <div class="summary-label">Tax ${running ? 'so far ' : ''}for ${year}</div>
+          <div class="summary-value">${formatEurHtml(t.tax)}</div>
+          <div class="summary-change">${due
+            ? `<span class="tax-status is-due">To declare yourself</span><span class="summary-horizon">${formatEur(t.taxable)} is over the exemption</span>`
+            : `<span class="tax-status">Nothing to pay</span>${running && moves > 0 ? `<span class="summary-horizon">${formatCompactEur(moves)} of the unused exemption moves to ${year + 1}</span>` : ''}`}</div>
+        </div>
+        <div class="summary-secondary tax-secondary">
+          ${item('Result', formatNetHtml(t.net), numberClass(t.net))}
+          ${item(running ? 'Still tax-free' : 'Left tax-free', formatEurHtml(t.exemptionLeft))}
+        </div>
+      </div>`;
+    placeTaxRuler('tax-ruler', t);
+    const sales = t.gains + t.losses;
+    $('tax-sum-sales').textContent = formatSignedEur(sales);
+    $('tax-sum-sales').className = numberClass(sales);
+    $('tax-sum-exemption').textContent = `−${formatEur(t.exemption.amount)}`;
+    $('tax-sum-carry').textContent = t.exemption.carry ? `${formatCompactEur(rules.exemption)} + ${formatCompactEur(t.exemption.carry)} from earlier years` : 'Per person, every year';
+    $('tax-sum-taxable').textContent = formatEur(t.taxable);
+    $('tax-sum-tax').textContent = formatEur(t.tax);
+    $('tax-sum-tax').className = due ? 'is-due' : '';
+    compactHeaders.tax = { value: t.tax, change: null };
+    updateCompactHeader();
+  }
+
+  // ── What if ──
+
+  function taxHeld(key) {
+    const held = (taxPosition(key)?.lots || []).reduce((s, lot) => s + lot.qty, 0);
+    return roundSimQty(taxPosition(key), held);
+  }
+
+  function taxWhatHtml() {
+    const positions = state.capitalGains.positions
+      .filter((p) => p.price_eur != null && taxHeld(p.key) > 0)
+      .sort((a, b) => taxHeld(b.key) * b.price_eur - taxHeld(a.key) * a.price_eur);
+    if (!positions.length) return '<div class="panel"><div class="panel-body"><div class="muted-empty">No open positions with a price, so nothing to try out.</div></div></div>';
+    return `
+      <div class="tax-what">
+        <div class="panel tax-versus">
+          <div class="panel-body">
+            <div class="tax-sides">
+              <div class="is-now"><span><i></i>Actual</span><strong id="versus-now"></strong><small id="versus-now-note"></small></div>
+              <div class="is-what"><span><i></i>What if</span><strong id="versus-what"></strong><small id="versus-what-note"></small></div>
+            </div>
+            ${taxRulerHtml('versus-ruler')}
+            <div class="tax-versus-rows" id="versus-rows"></div>
+          </div>
+        </div>
+        <div class="panel tax-pull">
+          <div class="panel-header">
+            <div><div class="panel-kicker">Each block is one purchase, oldest first</div><h2>Pull to sell</h2></div>
+            <button class="btn btn-ghost btn-tiny" id="tax-clear" type="button" data-tax-clear>Put everything back</button>
+          </div>
+          <div class="pull-key" aria-hidden="true"><span><i class="is-gain"></i>gain</span><span><i class="is-loss"></i>loss</span><span><i class="is-sold is-gain"></i><i class="is-sold is-loss"></i>pulled out</span><span class="is-free"><i></i>tax starts</span></div>
+          ${positions.map(pullRowHtml).join('')}
+        </div>
+      </div>`;
+  }
+
+  function pullRowHtml(position) {
+    const held = taxHeld(position.key);
+    const year = state.taxYear;
+    let before = 0;
+    const total = position.lots.reduce((s, lot) => s + lot.qty, 0);
+    const blocks = position.lots.map((lot) => {
+      const gain = taxPiece(lot, lot.qty, position.price_eur, year).gain_eur;
+      const width = (lot.qty / total) * 100;
+      const html = `<span class="${gain < 0 ? 'is-loss' : 'is-gain'}" style="left:${(before / total) * 100}%;width:${width}%" data-from="${before}" data-qty="${lot.qty}" title="${formatDay(lot.acquired)} · ${formatShareCount(lot.qty)} · ${formatSignedEur(gain)}"><u></u><small><b>${formatDayAs(lot.acquired, { month: 'short', year: 'numeric' })}</b>${formatShortSignedEur(gain)}</small></span>`;
+      before += lot.qty;
+      return html;
+    }).join('');
+    const key = escapeHtml(position.key);
+    const name = escapeHtml(positionTitle(position.name));
+    return `
+      <div class="pull-row" data-pull="${key}" id="pull-${key}">
+        <div class="pull-head">
+          ${positionAvatar(position.name)}
+          <span class="pull-name"><strong title="${escapeHtml(position.name)}">${name}</strong><small>${formatShareCount(held)}${position.broker ? ` · ${escapeHtml(position.broker)}` : ''} · ${formatEur(held * position.price_eur)}</small></span>
+          <span class="pull-result"></span>
+        </div>
+        <div class="pull-lots">
+          <div class="pull-blocks" aria-hidden="true">${blocks}</div>
+          <input type="range" min="0" max="${held}" step="${wholeShares(position) ? 1 : 'any'}" value="0" aria-label="Shares of ${name} to sell">
+          <span class="pull-grip" aria-hidden="true"></span>
+        </div>
+        <div class="pull-foot">
+          <label>Sell <input type="text" inputmode="decimal" autocomplete="off" aria-label="Number of shares of ${name} to sell"> of ${formatShares(held)}</label>
+          <span class="pull-quick"></span>
+        </div>
+      </div>`;
+  }
+
+  // Everything a pull changes: its own row, both sides, and what the other
+  // positions can still sell tax-free.
+  function updateTaxWhat() {
+    const year = state.taxYear;
+    const now = taxTotals(year);
+    const sims = simulateTaxSales(state.taxSims, year);
+    const what = taxTotals(year, sims);
+    const byKey = new Map(sims.map((sim) => [sim.key, sim]));
+    const used = sims.length > 0;
+    $('tax-page').querySelectorAll('[data-pull]').forEach((row) => updatePullRow(row, byKey.get(row.dataset.pull), year));
+
+    const due = what.tax - now.tax > 0.005;
+    const cash = sims.reduce((s, sim) => s + sim.proceeds_eur, 0);
+    const gain = what.net - now.net;
+    $('versus-now').innerHTML = formatEurHtml(now.tax);
+    $('versus-what').innerHTML = formatEurHtml(what.tax);
+    $('versus-what').className = due ? 'is-due' : '';
+    const note = (t) => `tax on <b class="${numberClass(t.net)}">${formatSignedEur(t.net)}</b>`;
+    $('versus-now-note').innerHTML = note(now);
+    $('versus-what-note').innerHTML = note(what);
+    placeTaxRuler('versus-ruler', now, used ? what : null);
+    const line = (label, a, b, cls = '') => `<div class="${cls}"><span>${label}</span><span>${a}</span><b>${b}</b></div>`;
+    $('versus-rows').innerHTML = [
+      line('Still tax-free', formatEur(now.exemptionLeft), formatEur(what.exemptionLeft)),
+      used ? line('You sell for', '', formatEur(cash), 'is-cash') : '',
+      used ? line(gain < 0 ? 'Loss on it' : 'Gain on it', '', `<span class="${numberClass(gain)}">${formatSignedEur(gain)}</span>`) : '',
+      used ? line('Left after tax', '', formatEur(cash - (what.tax - now.tax)), 'is-total') : '',
+      used ? '' : '<p>Grab a handle and pull it to the right.</p>',
+    ].join('');
+    $('tax-clear').hidden = !used;
+  }
+
+  function updatePullRow(row, sim, year) {
+    const { pull: key } = row.dataset;
+    const position = taxPosition(key);
+    const held = taxHeld(key);
+    const qty = sim?.qty || 0;
+    const [range] = row.querySelectorAll('input[type="range"]');
+    const field = row.querySelector('.pull-foot input');
+    const lots = row.querySelector('.pull-lots');
+    if (Math.abs(Number(range.value) - qty) > 1e-8) range.value = String(qty);
+    range.setAttribute('aria-valuetext', formatShareCount(qty));
+    field.readOnly = state.hideAmounts;
+    if (document.activeElement !== field || state.hideAmounts) field.value = formatShares(qty);
+    lots.style.setProperty('--at', String(held ? qty / held : 0));
+    row.classList.toggle('is-used', qty > 0);
+    row.querySelectorAll('.pull-blocks > span').forEach((block) => {
+      const out = Math.max(0, Math.min(1, (qty - Number(block.dataset.from)) / Number(block.dataset.qty)));
+      block.style.setProperty('--out', String(out));
+      block.classList.toggle('is-out', out > 0.999);
+      block.classList.toggle('is-lit', out > 0.4);
+    });
+
+    const all = simulateTaxSales([{ key, qty: held }], year)[0];
+    const others = simsWithout(key);
+    const free = Math.min(held, taxFreeQty(key, others, year));
+    row.querySelector('.pull-result').innerHTML = qty > 0
+      ? `<strong class="${numberClass(sim.gain_eur)}">${formatSignedEur(sim.gain_eur)}</strong><small>for ${formatEur(sim.proceeds_eur)}</small>`
+      : `<strong class="is-quiet">${formatSignedEur(all.gain_eur)}</strong><small>if you sell all</small>`;
+    const quick = [
+      ['Half', roundSimQty(position, held / 2)],
+      ...(free > 0 && free < held ? [['Most without tax', free]] : []),
+      ['All', held],
+    ].filter(([, n]) => n > 0);
+    const html = quick.map(([label, n]) => `<button type="button" class="${Math.abs(n - qty) < 1e-8 ? 'active' : ''}" data-pull-to="${n}">${label}</button>`).join('')
+      + (qty > 0 ? '<button type="button" data-pull-to="0">None</button>' : '');
+    setHtml(row.querySelector('.pull-quick'), html);
+    lots.style.setProperty('--free', String(held ? free / held : 1));
+    lots.classList.toggle('has-free', free > 0 && free < held);
+  }
+
+  function setPull(key, qty) {
+    const position = taxPosition(key);
+    if (!position) return;
+    const next = Math.max(0, Math.min(taxHeld(key), roundSimQty(position, qty)));
+    const others = simsWithout(key);
+    const free = taxFreeQty(key, others, state.taxYear);
+    if ((simQty(key) <= free) !== (next <= free)) navigator.vibrate?.(8);
+    // In place, so the other positions keep their order.
+    const at = state.taxSims.findIndex((sim) => sim.key === key);
+    if (at < 0) state.taxSims.push({ key, qty: next });
+    else state.taxSims[at] = { key, qty: next };
+    state.taxSims = state.taxSims.filter((sim) => sim.qty > 0);
     writeStored(TAX_SIMS_KEY, state.taxSims);
+    updateTaxWhat();
   }
 
-  const TAX_OVERLAYS = ['tax-sim-overlay', 'tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
+  function setTaxMode(mode) {
+    state.taxMode = mode;
+    renderTax();
+  }
+
+  // From a position: What if, at that position.
+  function openTaxWhatIf(key) {
+    if (!taxPosition(key)) return;
+    state.taxYear = currentTaxYear();
+    state.taxMode = 'what';
+    setView('tax');
+    renderTax();
+    requestAnimationFrame(() => {
+      const row = $(`pull-${key}`);
+      row?.scrollIntoView({ block: 'center' });
+      row?.classList.add('is-target');
+      row?.querySelector('input[type="range"]')?.focus({ preventScroll: true });
+    });
+  }
+
+  const TAX_OVERLAYS = ['tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
 
   function bindTaxEvents() {
-    const storedSims = readStored(TAX_SIMS_KEY, []);
-    state.taxSims = Array.isArray(storedSims) ? storedSims.filter((sim) => sim?.key && sim.qty > 0) : [];
-    state.taxSimMode = readStored('taxSimMode', 'shares') === 'eur' ? 'eur' : 'shares';
+    const stored = readStored(TAX_SIMS_KEY, []);
+    state.taxSims = Array.isArray(stored) ? mergedSims(stored) : [];
 
     TAX_OVERLAYS.forEach((id) => $(id).addEventListener('click', (e) => {
       if (e.target === $(id) || e.target.closest('[data-close-tax]')) closeOverlay(id);
     }));
-    $('tax-year').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tax-year]');
-      if (!btn) return;
-      state.taxYear = Number(btn.dataset.taxYear);
-      renderTax();
-    });
-    $('tax-open-sim').addEventListener('click', openTaxSim);
     $('tax-sale-open').addEventListener('click', () => {
       const key = $('tax-sale-open').dataset.key;
       closeOverlay('tax-sale-overlay');
       if (key) openHoldingPerformance(key, $('tax-sale-open'));
     });
-    $('tax-open-calc').addEventListener('click', () => openOverlay('tax-calc-overlay'));
-    const openSale = (row) => {
-      renderTaxSale(Number(row.dataset.taxSale));
-      openOverlay('tax-sale-overlay');
-    };
-    $('tax-sales').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-tax-sale]');
-      if (row) openSale(row);
-    });
-    $('tax-sales').addEventListener('keydown', (e) => {
-      const row = e.target.closest('[data-tax-sale]');
-      if (row && (e.key === 'Enter' || e.key === ' ')) {
-        e.preventDefault();
-        openSale(row);
+
+    const page = $('tax-page');
+    page.addEventListener('click', (e) => {
+      const hit = (selector) => e.target.closest(selector);
+      const mode = hit('[data-tax-mode]');
+      if (mode) return setTaxMode(mode.dataset.taxMode);
+      const year = hit('[data-tax-year]');
+      if (year) {
+        state.taxYear = Number(year.dataset.taxYear);
+        return renderTax();
       }
-    });
-    $('tax-sim-positions').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-tax-key]');
-      if (!row || row.disabled) return;
-      state.taxSimKey = row.dataset.taxKey;
-      state.taxDraftQty = 0;
-      $('tax-sim-amount').value = '';
-      showTaxStep('amount');
-    });
-    $('tax-sim-back').addEventListener('click', () => {
-      renderTaxPositions();
-      showTaxStep('pick', { back: true });
-    });
-    $('tax-sim-mode').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-sim-mode]');
-      if (!btn || btn.dataset.simMode === state.taxSimMode) return;
-      state.taxSimMode = btn.dataset.simMode;
-      writeStored('taxSimMode', state.taxSimMode);
-      $('tax-sim-amount').blur();
-      syncTaxAmountInput();
-    });
-    $('tax-sim-range').addEventListener('input', () => {
-      $('tax-sim-amount').blur();
-      setTaxDraftQty(Number($('tax-sim-range').value), { from: 'range' });
-    });
-    $('tax-sim-amount').addEventListener('input', () => {
-      const position = taxPosition(state.taxSimKey);
-      const amount = Number($('tax-sim-amount').value) || 0;
-      if (!position?.price_eur) return;
-      setTaxDraftQty(state.taxSimMode === 'eur' ? amount / position.price_eur : amount, { from: 'input' });
-    });
-    $('tax-sim-amount').addEventListener('blur', syncTaxAmountInput);
-    $('tax-sim-amount').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') $('tax-sim-add').click();
-    });
-    $('tax-quick').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tax-qty]');
-      if (!btn) return;
-      $('tax-sim-amount').blur();
-      setTaxDraftQty(Number(btn.dataset.taxQty));
-    });
-    $('tax-sim-add').addEventListener('click', () => {
-      const draft = draftTaxSim();
-      if (!draft) return;
-      state.taxSims.push(draft);
-      state.taxPlanEnter = state.taxSims.length - 1;
-      state.taxDraftQty = 0;
-      saveTaxSims();
-      closeOverlay('tax-sim-overlay');
-      updateTaxResults();
-      if (state.perfOverlayOpen) renderPositionSheet();
-    });
-    $('tax-plan-clear').addEventListener('click', () => {
-      $('tax-plan').querySelectorAll('.tax-list-row').forEach((row) => row.classList.add('is-leaving'));
-      setTimeout(() => {
+      const sale = hit('[data-tax-sale]');
+      if (sale) {
+        renderTaxSale(Number(sale.dataset.taxSale));
+        return openOverlay('tax-sale-overlay');
+      }
+      const fund = hit('[data-tax-fund]');
+      if (fund) {
+        const open = state.taxOpenFunds ||= new Set();
+        if (!open.delete(fund.dataset.taxFund)) open.add(fund.dataset.taxFund);
+        return renderTax();
+      }
+      if (hit('[data-tax-rules]')) return openOverlay('tax-calc-overlay');
+      const to = hit('[data-pull-to]');
+      if (to) return setPull(to.closest('[data-pull]').dataset.pull, Number(to.dataset.pullTo));
+      if (hit('[data-tax-clear]')) {
         state.taxSims = [];
-        saveTaxSims();
-        updateTaxResults();
-      }, 100);
+        writeStored(TAX_SIMS_KEY, []);
+        updateTaxWhat();
+      }
+      return undefined;
     });
-    $('tax-plan').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tax-sim-remove]');
-      if (!btn) return;
-      btn.closest('.tax-list-row').classList.add('is-leaving');
+    page.addEventListener('input', (e) => {
+      if (e.target.id === 'tax-adjust') {
+        const all = readStored(TAX_ADJUST_KEY, {});
+        const value = Number(e.target.value.replace(',', '.').replace('−', '-'));
+        if (value) all[state.taxYear] = value;
+        else delete all[state.taxYear];
+        writeStored(TAX_ADJUST_KEY, all);
+        updateTaxActual();
+        return;
+      }
+      const row = e.target.closest('[data-pull]');
+      if (!row) return;
+      if (e.target.type === 'range') setPull(row.dataset.pull, Number(e.target.value));
+      else if (!state.hideAmounts) setPull(row.dataset.pull, Number(e.target.value.replace(',', '.')) || 0);
+    });
+    page.addEventListener('focusout', (e) => {
+      if (e.target.type !== 'text') return;
       setTimeout(() => {
-        state.taxSims.splice(Number(btn.dataset.taxSimRemove), 1);
-        saveTaxSims();
-        updateTaxResults();
-      }, 100);
+        if (state.taxStale) drawStale();
+        else if (taxMode() === 'what' && $('versus-now')) updateTaxWhat();
+      });
     });
-    $('tax-adjust').addEventListener('input', () => {
-      const all = readStored(TAX_ADJUST_KEY, {});
-      const value = Number($('tax-adjust').value);
-      if (value) all[state.taxYear] = value;
-      else delete all[state.taxYear];
-      writeStored(TAX_ADJUST_KEY, all);
-      updateTaxResults();
+    const drawStale = () => {
+      state.taxStale = false;
+      renderTax();
+    };
+    page.addEventListener('pointerdown', (e) => {
+      if (e.target.matches('.pull-lots input')) state.taxPulling = true;
     });
+    const letGo = () => {
+      if (!state.taxPulling) return;
+      state.taxPulling = false;
+      if (state.taxStale) setTimeout(drawStale);
+    };
+    document.addEventListener('pointerup', letGo, true);
+    document.addEventListener('pointercancel', letGo, true);
   }

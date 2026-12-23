@@ -2,7 +2,7 @@
 // what it suggests buying. Shared by the server and the Plan page.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit } = require('../src/plan');
+const { buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit, projectValue, monthsToValue } = require('../src/plan');
 
 // One buy around the 2nd of every month, a sale in March that must not
 // cancel March's buy, a bigger one-off in April.
@@ -113,5 +113,20 @@ test('the habit: months bought of months so far, and the run', () => {
   // A missed month breaks the run but not the count.
   const gap = { dates: ['2026-01-01', '2026-01-02', '2026-03-02', '2026-04-02'], invested: [0, 500, 1000, 1500] };
   const h = buyHabit(gap, '2026-04-20');
-  assert.deepEqual([h.bought, h.of, h.streak], [3, 4, 2]);
+  assert.deepEqual([h.bought, h.of, h.streak, h.longest], [3, 4, 2, 2]);
+});
+
+test('the longest run outlives a missed month', () => {
+  const dates = ['2026-01-01', '2026-01-02', '2026-02-02', '2026-03-02', '2026-05-04'];
+  const h = buyHabit({ dates, invested: [0, 500, 1000, 1500, 2000] }, '2026-05-20');
+  assert.deepEqual([h.streak, h.longest], [1, 3]);
+});
+
+test('a monthly amount as a line, and the month it reaches a goal', () => {
+  assert.deepEqual(projectValue(1000, 100, 0, 3), [1000, 1100, 1200, 1300]);
+  // Without buys, a year of growth is exactly the yearly rate.
+  assert.ok(Math.abs(projectValue(1000, 0, 5, 12)[12] - 1050) < 1e-6);
+  assert.equal(monthsToValue(1000, 100, 0, 1250), 3);
+  assert.equal(monthsToValue(1000, 100, 0, 1000), 0);
+  assert.equal(monthsToValue(1000, 0, 0, 2000), null);
 });

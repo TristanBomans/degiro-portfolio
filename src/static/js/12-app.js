@@ -8,7 +8,7 @@
     if (!window.matchMedia('(pointer: coarse)').matches) return;
     document.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') return;
-      const target = event.target.closest('.btn, .mobile-tab, .settings-nav, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
+      const target = event.target.closest('.btn, .mobile-tab, .settings-nav, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .position-sell, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
       if (!target || target.matches(':disabled')) return;
       const rect = target.getBoundingClientRect();
       const ripple = document.createElement('span');
@@ -83,9 +83,15 @@
       state.selectedPerfRange = btn.dataset.range;
       renderLotRangeButtons();
       if (!state.selectedLotId) renderPositionHero();
+      renderLotLegend();
       lotChart.hoverIndex = null;
-      startChartReveal(lotChart);
+      if (!positionDayPending()) startChartReveal(lotChart);
       lotChart.draw();
+      loadPositionDay();
+    });
+    $('lot-view-selector').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lot-view]');
+      if (btn) setLotChartView(btn.dataset.lotView);
     });
     $('position-close-btn').addEventListener('click', () => closePerformanceOverlay());
     $('performance-overlay-sheet').addEventListener('click', (e) => {
@@ -96,7 +102,10 @@
       const lotBtn = e.target.closest('[data-lot-id]');
       if (lotBtn) return selectLot(lotBtn.dataset.lotId);
       const simulate = e.target.closest('[data-sheet-simulate]');
-      if (simulate) return openTaxSimFor(simulate.dataset.sheetSimulate);
+      if (simulate) {
+        closePerformanceOverlay();
+        return openTaxWhatIf(simulate.dataset.sheetSimulate);
+      }
       const sale = e.target.closest('[data-sheet-sale]');
       if (sale) {
         renderTaxSale(Number(sale.dataset.sheetSale));

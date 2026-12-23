@@ -138,6 +138,7 @@
     renderPeriodPager();
     valuationChart.draw();
     showPositions(immediate);
+    loadDayChart();
   }
 
   function setGraphWindow(rangeKey, offset, { remember = true } = {}) {
@@ -146,7 +147,7 @@
     if (remember && PORTFOLIO_RANGES.includes(rangeKey)) localStorage.setItem('portfolioRange', rangeKey);
     renderChartRangeButtons();
     valuationChart.hoverIndex = null;
-    startChartReveal(valuationChart);
+    revealWindow();
     selectGraphDate(windowEndDate(), { immediate: true });
     idle(warmSnapshots);
   }
@@ -156,7 +157,7 @@
     if ((delta < 0 && !win.canPrev) || (delta > 0 && !win.canNext)) return;
     state.chartRangeOffset = Math.min(0, state.chartRangeOffset + delta);
     valuationChart.hoverIndex = null;
-    startChartReveal(valuationChart);
+    revealWindow(delta);
     selectGraphDate(windowEndDate(), { immediate: true });
     idle(warmSnapshots);
   }
@@ -171,8 +172,9 @@
       if (!bounds.shiftable || target > bounds.start || (bounds.calendar && target >= bounds.start)) break;
       offset -= 1;
     }
-    if (offset !== state.chartRangeOffset) startChartReveal(valuationChart);
+    const moved = Math.sign(offset - state.chartRangeOffset);
     state.chartRangeOffset = offset;
+    if (moved) revealWindow(moved);
     selectGraphDate(target, { immediate: true });
   }
 
@@ -193,6 +195,8 @@
     const period = positionsSource(win) === 'holdings'
       ? (holdingsDayChange() || graphPeriodChange(idx, win))
       : graphPeriodChange(idx, win);
+    // A finger on the day chart: that moment instead of the end of the day.
+    const moment = state.dayMoment;
     // Opened from History, the title already names the period.
     const label = horizonLabel(win);
     const horizon = state.drill && label === win.label ? '' : label;
@@ -203,15 +207,18 @@
 
     setHtml(header, summaryHtml({
       label: 'Portfolio value',
-      value,
-      change: period ? { ...period, horizon } : null,
+      value: moment ? moment.value : value,
+      change: moment ? { ...dayMove(moment.value, moment.previous), horizon: `at ${formatClock(moment.time)}` }
+        : period ? { ...period, horizon } : null,
     }));
+    // A day shows none of those lines, only its own movement.
+    $('graph-legend').classList.toggle('is-day', Boolean(dayChart(win)));
     // The blue line is the value above; the legend names what else is drawn
     // (the two lines and the bars of money added) with their figures.
     setHtml($('graph-legend'), graphLegendHtml([
       { kind: 'invested', label: 'Invested', value: invested, eur: investedPnl, pct: investedPct },
       { kind: 'open', label: 'Open', value: openCost, eur: openPnl, pct: openPct },
-    ], periodFlows(idx, win)));
+    ], showsFlows() ? periodFlows(idx, win) : null));
     setCompactHeader('portfolio', value, period ? { ...period, horizon } : null);
   }
 
@@ -249,8 +256,14 @@
     return flowsBetween(fromIdx, idx);
   }
 
-  // Three equal columns under the header: each names a mark on the chart.
-  // Invested and Open switch the shared %/€ mode; Added opens the list.
+  // Money goes in about once a month: within a day or a week there is nothing
+  // to say about it.
+  function showsFlows() {
+    return !['1D', '1W'].includes(state.selectedChartRange);
+  }
+
+  // Equal columns under the header: each names a mark on the chart. Invested
+  // and Open switch the shared %/€ mode; Added opens the list.
   function graphLegendHtml(lines, flows) {
     const showEur = state.holdingChangeMode === 'eur';
     const narrow = isCompactView();
@@ -263,6 +276,7 @@
           <span class="legend-stat-sub ${numberClass(delta)}">${deltaText || '&nbsp;'}</span>
         </button>`;
     });
+    if (!flows) return `<div class="legend-stats is-two">${lineItems.join('')}</div>`;
     const net = flows.reduce((sum, f) => sum + f.amount, 0);
     const has = flows.length > 0 && Math.abs(net) >= 1;
     const days = flows.length;

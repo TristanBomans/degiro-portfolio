@@ -19,6 +19,7 @@ const { TextBody, sendText } = require('./httpText');
 const { createPriceBook } = require('./priceBook');
 const { createClerkKeys } = require('./clerkKeys');
 const { resolveTickerFromIsin } = require('./tickerResolver');
+const { dayPrices, dayValues } = require('./dayPrices');
 const { getYahoo, fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { clearDegiroTrades, processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
 const { createSaxoClient } = require('./saxoApi');
@@ -820,7 +821,17 @@ function buildPositionChartSeries(prices, transactions, rateFor) {
     if (qty <= 0 && ti >= trans.length) break;
   }
 
-  return downsampleSeries(dates, values, costs);
+  return { ...downsampleSeries(dates, values, costs), fund: fundPriceSeries(dailyPrices, dates[0]) };
+}
+
+// What one share cost, in its own currency: from a year before the first
+// purchase, so a year's range also shows what came before it.
+function fundPriceSeries(dailyPrices, firstDay) {
+  if (!firstDay) return { dates: [], values: [], currency: null };
+  const from = `${Number(firstDay.slice(0, 4)) - 1}${firstDay.slice(4)}`;
+  const currency = dailyPrices[dailyPrices.length - 1].currency || null;
+  const days = dailyPrices.filter((p) => p.date >= from && (p.currency || null) === currency);
+  return { ...downsampleSeries(days.map((p) => p.date), days.map((p) => p.close)), currency };
 }
 
 function nextCalendarDay(date) {
@@ -2055,6 +2066,56 @@ function readValuationHistory(db, includeManual) {
 
 computed('/api/portfolio-valuation-history', (req) => computeValuationHistory(includeOtherBrokers(req)));
 
+// One day, every five minutes: the shares held at its end, as if held all
+// day, so a purchase does not show as a jump and only the market moves it.
+// With `keys` (s-12,m-3) only those positions, and the price of one share.
+app.get('/api/day-chart', async (req, res) => {
+  const day = String(req.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: 'date required' });
+  const keys = req.query.keys ? new Set(String(req.query.keys).split(',')) : null;
+  const wanted = (key) => !keys || keys.has(key);
+  try {
+    const db = getDb();
+    const includeManual = Boolean(keys) || includeOtherBrokers(req);
+    const { globalRates, historicalRates } = loadExchangeRates(db);
+    const stockRate = buildStockRateResolver(allTransactionsOf(db), globalRates, historicalRates);
+    const line = (ticker, qty, now, before, rateFor) => ({
+      ticker, qty, last: now?.close ?? null, previous: before?.close ?? null, at: now?.date, currency: now?.currency || 'EUR', rate: rateFor(now?.currency || 'EUR'),
+    });
+    const held = db.prepare(`
+      SELECT s.id, s.yahoo_ticker, SUM(t.quantity) AS qty FROM stocks s JOIN transactions t ON t.stock_id = s.id
+      WHERE t.date < ? GROUP BY s.id HAVING qty > 1e-8
+    `).all(endOfDay(day)).filter((s) => wanted(`s-${s.id}`)).map((s) => line(
+      s.yahoo_ticker, s.qty, getStockPriceOnDate(db, s.id, day), getStockPrevDayPrice(db, s.id, day), (currency) => stockRate(s.id, currency, day),
+    ));
+    for (const m of includeManual ? getManualHoldings(db) : []) {
+      if ((m.purchase_date || '').slice(0, 10) > day || !wanted(`m-${m.id}`)) continue;
+      held.push(line(
+        m.yahoo_ticker, m.quantity, getManualHoldingPriceOnDate(db, m.id, day), getManualHoldingPrevDayPrice(db, m.id, day),
+        (currency) => getRateOnDate(currency, day, globalRates, historicalRates),
+      ));
+    }
+    // A live price is stamped to the second, a daily close with the day only.
+    const stamps = held.map((h) => (String(h.at || '').startsWith(`${day}T`) ? Date.parse(h.at) : 0));
+    const finalAt = Math.max(0, ...stamps);
+    const prices = await dayPrices(held.map((h) => h.ticker), day);
+    let final = null;
+    let price = null;
+    if (keys) {
+      if (held.length && held.every((h) => h.last != null)) final = held.reduce((sum, h) => sum + h.qty * h.last * h.rate, 0);
+      const share = held.find((h) => prices[h.ticker]);
+      if (share) price = { ...dayValues([{ ...share, qty: 1, rate: 1 }], prices, { final: share.last, finalAt }), currency: share.currency };
+    } else {
+      const history = computeValuationHistory(includeManual);
+      final = history.values[history.dates.indexOf(day)] ?? null;
+    }
+    res.set('Cache-Control', 'no-store').json({ date: day, ...dayValues(held, prices, { final, finalAt }), ...(price ? { price } : {}) });
+  } catch (err) {
+    console.error('[DayChart]', err.message);
+    res.status(500).json({ error: 'Could not load the day' });
+  }
+});
+
 // Stocks come from DEGIRO unless a Saxo report brought them in.
 // A fund bought at DEGIRO and at Saxo is one position: name both.
 function brokerOfStock(db, stock) {
@@ -3140,10 +3201,10 @@ computed('/api/time-travel', (req) => {
   ));
 
   const periodChange = (valueEur, fromValueEur, flowEur) => {
-    if (!from || valueEur == null || fromValueEur == null) return { eur: null, pct: null };
+    if (!from || valueEur == null || fromValueEur == null) return { eur: null, pct: null, base: null };
     const gain = valueEur - fromValueEur - flowEur;
     const base = fromValueEur + Math.max(0, flowEur);
-    return { eur: round2(gain), pct: base > 0 ? round2((gain / base) * 100) : null };
+    return { eur: round2(gain), pct: base > 0 ? round2((gain / base) * 100) : null, base: round2(base) };
   };
   const pctOf = (gain, base) => (base > 0 ? round2((gain / base) * 100) : null);
 
@@ -3183,7 +3244,7 @@ computed('/api/time-travel', (req) => {
     // The shares still held are measured against their value at `from` (or
     // their cost when bought later); shares sold inside the period count as
     // realised against that same basis, FIFO, like the Performance tab.
-    let open = { eur: null, pct: null };
+    let open = { eur: null, pct: null, base: null };
     let sold = null;
     let priceChangePct = null;
     if (from) {
@@ -3194,7 +3255,7 @@ computed('/api/time-travel', (req) => {
       const split = periodLotSplit(transByStock[stockId], from, fromShareEur);
       if (split) {
         if (totalValueInEur != null && qty > 0) {
-          open = { eur: round2(totalValueInEur - split.openBasis), pct: pctOf(totalValueInEur - split.openBasis, split.openBasis) };
+          open = { eur: round2(totalValueInEur - split.openBasis), pct: pctOf(totalValueInEur - split.openBasis, split.openBasis), base: round2(split.openBasis) };
         }
         if (split.soldQty > 0) {
           sold = {
@@ -3202,6 +3263,7 @@ computed('/api/time-travel', (req) => {
             proceeds_eur: round2(split.proceeds),
             eur: round2(split.proceeds - split.soldBasis),
             pct: pctOf(split.proceeds - split.soldBasis, split.soldBasis),
+            base_eur: round2(split.soldBasis),
           };
         }
       }
@@ -3239,6 +3301,7 @@ computed('/api/time-travel', (req) => {
       closed: qty <= 0,
       period_change_eur: open.eur,
       period_change_pct: open.pct,
+      period_base_eur: open.base,
       period_sold: sold,
       price_change_pct: priceChangePct,
       kind: isTrackerName(stock.name) ? 'tracker' : 'stock',
@@ -3315,6 +3378,7 @@ computed('/api/time-travel', (req) => {
       closed: false,
       period_change_eur: period.eur,
       period_change_pct: period.pct,
+      period_base_eur: period.base,
       period_sold: null,
       price_change_pct: priceChangePct,
       kind: 'manual',

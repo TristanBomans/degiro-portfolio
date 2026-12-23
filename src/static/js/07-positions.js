@@ -105,6 +105,7 @@
       key: h.key, name: h.name, ticker: h.yahoo_ticker || h.symbol, broker: brokerOf(h),
       shares: h.shares, price: h.latest_price, currency: h.currency, value: h.value_eur,
       changeEur: h.gain_eur ?? null, changePct: h.gain_pct ?? null, base: h.cost_eur ?? null,
+      priceSince: firstBuy(h)?.date, pricePct: priceSinceFirstBuy(h),
     }));
   }
 
@@ -115,6 +116,8 @@
       shares: h.shares, price: h.price, currency: h.currency, value: h.total_value_eur,
       changeEur: data.from ? h.period_change_eur ?? null : h.daily_change_eur ?? null,
       changePct: data.from ? h.period_change_pct ?? null : h.daily_change_pct ?? null,
+      ...(data.from && h.period_base_eur != null ? { base: h.period_base_eur } : {}),
+      pricePct: data.from ? h.price_change_pct ?? null : null,
     }));
   }
 
@@ -174,6 +177,8 @@
         value: sum('value'),
         changeEur,
         changePct: base ? (changeEur / base) * 100 : null,
+        // The same fund, so the same price; since purchase, from the first one.
+        pricePct: [...members].sort((a, b) => (a.priceSince || '').localeCompare(b.priceSince || ''))[0].pricePct,
       };
     });
   }
@@ -201,9 +206,14 @@
       : source === 'performance' ? rowsFromPerformance()
         : rowsFromSnapshot(data);
     positionGroups.clear();
-    const rows = mergeRows(raw).sort((a, b) => (b.value || 0) - (a.value || 0));
+    // Without an order in the period the price did what your money did: said once.
+    const after = source === 'performance' ? null : baselineFor(graphDates().indexOf(state.selectedHistoryDate), win)?.date;
+    const rows = mergeRows(raw).map((r) => (
+      r.pricePct != null && tradedIn(positionGroups.get(r.key) || [r.key], after, state.selectedHistoryDate) ? r : { ...r, pricePct: null }
+    )).sort((a, b) => (b.value || 0) - (a.value || 0));
     const total = rows.reduce((sum, r) => sum + (r.value || 0), 0);
     const manyBrokers = new Set(raw.map((r) => r.broker)).size > 1;
+    const showsPrice = rows.some((r) => r.pricePct != null);
     // Rows remember what they showed, so the sheet opens on the same figure.
     state.positionRows = new Map(rows.map((r) => [r.key, r]));
 
@@ -214,16 +224,20 @@
         <div class="holdings-list">
           <div class="holdings-head">
             <span>Position</span>
-            <span style="text-align:right">Price</span>
-            <span style="text-align:right">Value · ${escapeHtml(lens || '')}</span>
+            <span style="text-align:right">Price${showsPrice ? ` <small>${escapeHtml(lens || '')}</small>` : ''}</span>
+            <span style="text-align:right">${showsPrice ? 'Your money' : 'Value'} <small>${escapeHtml(lens || '')}</small></span>
           </div>
           ${rows.map((r) => {
             const weight = total > 0 && r.value ? (r.value / total) * 100 : 0;
-            const meta = [
-              escapeHtml(shortTicker(r.ticker)),
+            const ticker = escapeHtml(shortTicker(r.ticker));
+            const held = [
               `${formatShares(r.shares)} sh`,
               manyBrokers ? escapeHtml(r.brokerCount > 1 ? `${r.brokerCount} brokers` : r.broker) : '',
             ].filter(Boolean).join(' · ');
+            // A phone has no price column: there the price takes the place of
+            // what you hold.
+            const meta = r.pricePct == null ? `${ticker} · ${held}`
+              : `${ticker} · <span class="meta-held">${held}</span><span class="meta-price">Price <b class="${numberClass(r.pricePct)}">${formatPct(r.pricePct)}</b></span>`;
             return `
               <div class="holding-row is-clickable" data-perf-key="${escapeHtml(r.key)}" role="button" tabindex="0" style="--weight: ${weight.toFixed(2)}%" title="${weight.toFixed(1)}% of portfolio">
                 <div class="holding-info with-avatar">
@@ -235,6 +249,7 @@
                 </div>
                 <div class="holding-price">
                   <div class="price-main">${r.price != null ? formatPrice(r.price, r.currency) : '—'}</div>
+                  ${r.pricePct != null ? `<span class="price-change ${numberClass(r.pricePct)}">${formatPct(r.pricePct)}</span>` : ''}
                 </div>
                 <div class="holding-value">
                   <div class="value-main">${r.value != null ? formatEur(r.value) : '—'}</div>

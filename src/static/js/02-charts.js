@@ -38,7 +38,7 @@
   let chartStyleMemo = null;
 
   function chartStyles() {
-    chartStyleMemo ||= { colors: chartColors(), card: cssVar('--card') || '#fff', font: chartFont(), pad: chartPad() };
+    chartStyleMemo ||= { colors: chartColors(), card: cssVar('--card') || '#fff', error: cssVar('--error'), font: chartFont(), pad: chartPad() };
     return chartStyleMemo;
   }
 
@@ -93,57 +93,10 @@
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
   }
 
-  // Reads a drawn line at evenly spaced x positions: the same curve
-  // traceSmoothLine draws, or the straight segments of a polyline.
-  function sampleLine(pts, xs, linear = false) {
-    const out = new Float64Array(xs.length).fill(NaN);
-    if (!pts.length) return out;
-    const tangents = linear ? null : smoothTangents(pts);
-    const first = pts[0].x;
-    const last = pts[pts.length - 1].x;
-    let i = 0;
-    for (let k = 0; k < xs.length; k++) {
-      const x = xs[k];
-      if (x < first - 1 || x > last + 1) continue;
-      if (pts.length === 1) { out[k] = pts[0].y; continue; }
-      while (i < pts.length - 2 && pts[i + 1].x < x) i++;
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const h = p1.x - p0.x || 1e-6;
-      const s = Math.min(1, Math.max(0, (x - p0.x) / h));
-      if (!tangents) {
-        out[k] = p0.y + (p1.y - p0.y) * s;
-        continue;
-      }
-      const s2 = s * s;
-      const s3 = s2 * s;
-      out[k] = (2 * s3 - 3 * s2 + 1) * p0.y + (s3 - 2 * s2 + s) * h * tangents[i]
-        + (-2 * s3 + 3 * s2) * p1.y + (s3 - s2) * h * tangents[i + 1];
-    }
-    return out;
-  }
-
-  // A series that starts or ends inside the plot holds its edge value, so a
-  // morph from it has somewhere to come from everywhere.
-  function extendEdges(ys) {
-    const out = Float64Array.from(ys);
-    const firstIdx = out.findIndex((v) => !Number.isNaN(v));
-    if (firstIdx < 0) return null;
-    for (let k = 0; k < firstIdx; k++) out[k] = out[firstIdx];
-    for (let k = firstIdx + 1; k < out.length; k++) if (Number.isNaN(out[k])) out[k] = out[k - 1];
-    return out;
-  }
-
-  function samplesToPts(xs, ys) {
-    const pts = [];
-    for (let k = 0; k < xs.length; k++) if (!Number.isNaN(ys[k])) pts.push({ x: xs[k], y: ys[k] });
-    return pts;
-  }
-
-  function fillArea(ctx, pts, baseY, top, colors, trace = traceSmoothLine) {
+  function fillArea(ctx, pts, baseY, top, colors) {
     if (!pts.length) return;
     ctx.beginPath();
-    trace(ctx, pts);
+    traceSmoothLine(ctx, pts);
     ctx.lineTo(pts[pts.length - 1].x, baseY);
     ctx.lineTo(pts[0].x, baseY);
     ctx.closePath();
@@ -154,20 +107,28 @@
     ctx.fill();
   }
 
-  // When what a chart shows changes, its lines morph from what was on screen
-  // into the new shape while the axis eases to its new scale. A chart that
-  // had nothing on screen fades in, its lines unfolding from their middle.
-  const MORPH_MS = 180;
-  const SAMPLE_STEP = 2;
+  // When a chart shows something else, the old picture fades out and the new
+  // one is drawn from left to right. Nothing moves up or down: a line that
+  // slides from one scale to another would tell of a rise or fall that never
+  // was. One period earlier or later slides along with time instead.
+  const DRAW_MS = 420;
+  const SLIDE_MS = 240;
+  const SLIDE_PX = 36;
 
-  function startChartReveal(chart) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    chart.reveal = {
-      start: performance.now(),
-      fromRange: chart.shownRange || null,
-      from: chart.shownSamples(),
-    };
+  // slide: -1 for back in time, 1 for forward.
+  function startChartReveal(chart, slide = 0) {
+    if (!chart.ctx || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    chart.reveal = { start: performance.now(), slide, old: chart.frame ? copyCanvas(chart.canvas) : null, next: null };
+    chart.drawn = null;
     nextChartFrame(chart);
+  }
+
+  function copyCanvas(canvas) {
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    if (canvas.width && canvas.height) copy.getContext('2d').drawImage(canvas, 0, 0);
+    return copy;
   }
 
   // One pending frame per chart, however often it is asked to draw.
@@ -177,72 +138,6 @@
       chart.frameRequest = 0;
       chart.draw();
     });
-  }
-
-  function chartRevealState(chart, targetRange) {
-    const reveal = chart.reveal;
-    if (!reveal) return { progress: 1, range: targetRange, from: null, fresh: false };
-    const t = Math.min(1, (performance.now() - reveal.start) / MORPH_MS);
-    const eased = 1 - (1 - t) ** 3;
-    if (t >= 1) chart.reveal = null;
-    else nextChartFrame(chart);
-    const from = reveal.fromRange;
-    const range = from && reveal.from
-      ? { min: from.min + (targetRange.min - from.min) * eased, max: from.max + (targetRange.max - from.max) * eased }
-      : targetRange;
-    return { progress: eased, range, from: reveal.from, fresh: !reveal.from };
-  }
-
-  // Every chart keeps what it last drew, so the next change can start there.
-  // lines: { name: { pts, linear } } in canvas pixels.
-  function chartFrame(chart, lines, left, plotW, morph) {
-    const xs = [];
-    for (let x = left; x < left + plotW; x += SAMPLE_STEP) xs.push(x);
-    xs.push(left + plotW);
-    const out = {};
-    const mid = (ys) => {
-      let lo = Infinity;
-      let hi = -Infinity;
-      ys.forEach((v) => { if (!Number.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-      return (lo + hi) / 2;
-    };
-    const shown = {};
-    for (const [name, line] of Object.entries(lines)) {
-      out[name] = line.pts;
-      shown[name] = line;
-      if (morph.progress >= 1) continue;
-      const target = sampleLine(line.pts, xs, line.linear);
-      let from = morph.from && morph.from.xs.length === xs.length ? morph.from.lines[name] : null;
-      if (!from && morph.fresh) {
-        const m = mid(target);
-        from = target.map((v) => m + (v - m) * 0.55);
-      }
-      if (!from) continue;
-      const ys = target.map((v, k) => (Number.isNaN(v) ? NaN : from[k] + (v - from[k]) * morph.progress));
-      out[name] = samplesToPts(xs, ys);
-      shown[name] = { pts: out[name], linear: true };
-    }
-    // What is on screen now, for a morph that starts from here.
-    chart.lastFrame = { xs, lines: shown };
-    return out;
-  }
-
-  function shownSamplesOf(chart) {
-    const frame = chart.lastFrame;
-    if (!frame) return null;
-    const lines = {};
-    for (const [name, line] of Object.entries(frame.lines)) {
-      const ys = extendEdges(sampleLine(line.pts, frame.xs, line.linear));
-      if (ys) lines[name] = ys;
-    }
-    return Object.keys(lines).length ? { xs: frame.xs, lines } : null;
-  }
-
-  // The line's height at x, read from the drawn points.
-  function yOnLine(pts, x) {
-    if (!pts.length) return null;
-    const ys = sampleLine(pts, [x], true);
-    return Number.isNaN(ys[0]) ? null : ys[0];
   }
 
   // What both charts share: a canvas for the lines, and a clear one on top
@@ -257,8 +152,6 @@
     tooltip: null,
     hoverIndex: null,
     reveal: null,
-    shownRange: null,
-    lastFrame: null,
     frameRequest: 0,
     width: 0,
     height: 0,
@@ -266,7 +159,6 @@
     frame: null,
     marked: false,
     markedFor: null,
-    markCtx: null,
     pad: { top: 12, right: 12, bottom: 26, left: 52 },
 
     attach(canvasId, wrapId, tooltipId) {
@@ -308,9 +200,26 @@
       return move;
     },
 
+    padMemo: { key: [], pad: null },
+
+    // Room on the left for the widest number on the scale: "€100.8k".
+    padFor(slice) {
+      const { pad, font } = chartStyles();
+      if (!slice?.dates?.length) return pad;
+      const key = [slice, pad, font, state.hideAmounts, state.chartAutoScale];
+      if (this.padMemo.pad && key.every((value, i) => value === this.padMemo.key[i])) return this.padMemo.pad;
+      const { min, max } = this.yRange(slice);
+      const ticks = this.niceTicks(min, max);
+      const step = ticks.length > 1 ? ticks[1] - ticks[0] : (max - min) / 4;
+      this.ctx.font = font;
+      const widest = Math.max(0, ...ticks.map((tick) => this.ctx.measureText(this.axisText(tick, step)).width));
+      this.padMemo = { key, pad: { ...pad, left: Math.max(pad.left, Math.ceil(widest) + 11) } };
+      return this.padMemo.pad;
+    },
+
     layout() {
       const { width, height } = this;
-      this.pad = chartStyles().pad;
+      this.pad = this.padFor(this.visibleSlice());
       const { pad } = this;
       return {
         width, height,
@@ -374,7 +283,11 @@
       return pts;
     },
 
-    drawAxes(slice, range, plotW, plotH, morph) {
+    axisText(value, step) {
+      return formatAxisEur(value, step);
+    },
+
+    drawAxes(slice, range, plotW, plotH) {
       const { ctx, pad } = this;
       const { colors, font } = chartStyles();
       ctx.strokeStyle = colors.grid;
@@ -390,12 +303,10 @@
         const y = this.yOf(tick, range, plotH);
         ctx.moveTo(pad.left, y);
         ctx.lineTo(pad.left + plotW, y);
-        ctx.fillText(formatAxisEur(tick, yTickStep), pad.left - 8, y);
+        ctx.fillText(this.axisText(tick, yTickStep), pad.left - 8, y);
       }
       ctx.stroke();
 
-      ctx.save();
-      if (morph.progress < 1 && !morph.fresh) ctx.globalAlpha = 0.2 + 0.8 * morph.progress;
       ctx.textBaseline = 'top';
       const xTicks = axisTickDates(slice.dates);
       const seen = new Set();
@@ -407,11 +318,6 @@
         ctx.textAlign = isLast ? 'right' : 'center';
         ctx.fillText(label, isLast ? pad.left + plotW : xOfTime(date, slice.dates, pad.left, plotW), pad.top + plotH + 8);
       }
-      ctx.restore();
-    },
-
-    shownSamples() {
-      return shownSamplesOf(this);
     },
 
     draw() {
@@ -424,7 +330,7 @@
       if (!slice?.dates?.length) {
         this.clear(this.ctx);
         this.clearMarks();
-        this.lastFrame = null;
+        this.reveal = null;
         this.frame = null;
         this.drawn = null;
         this.markedFor = null;
@@ -432,27 +338,74 @@
         return;
       }
       const now = [slice, chartStyles(), this.width, this.height, window.devicePixelRatio, state.hideAmounts, state.chartAutoScale];
-      if (this.reveal || !this.drawn || now.some((value, i) => value !== this.drawn[i])) {
+      if (!this.drawn || now.some((value, i) => value !== this.drawn[i])) {
         this.drawLines(slice);
-        this.drawn = this.reveal ? null : now;
-        // While the lines move, what is marked on them moves along, on the
-        // same canvas.
-        if (this.reveal) {
-          this.clearMarks();
-          this.markOn(this.ctx);
-          return;
-        }
+        this.drawn = now;
+        if (this.reveal) this.reveal.next = copyCanvas(this.canvas);
       }
       this.drawMarks();
+      this.playReveal();
+    },
+
+    // The two pictures over each other, as far as the change is by now.
+    playReveal() {
+      const { reveal, ctx, pad, canvas } = this;
+      if (!reveal?.next) return;
+      const t = Math.min(1, (performance.now() - reveal.start) / (reveal.slide ? SLIDE_MS : DRAW_MS));
+      const eased = 1 - (1 - t) ** 3;
+      const dpr = window.devicePixelRatio || 1;
+      const { plotW, plotH } = this.layout();
+      const left = Math.round((pad.left - 4) * dpr);
+      const bottom = Math.round((pad.top + plotH + 4) * dpr);
+      const wide = canvas.width - left;
+      const part = (from, x, y, w, h, alpha, dx = 0) => {
+        if (!from || w < 1 || h < 1 || alpha <= 0) return;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(from, x, y, w, h, x + dx, y, w, h);
+      };
+      // The scale and the dates change places, wherever the lines go.
+      const labels = (from, alpha) => {
+        part(from, 0, 0, left, canvas.height, alpha);
+        part(from, left, bottom, wide, canvas.height - bottom, alpha);
+      };
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (t >= 1) {
+        part(reveal.next, 0, 0, canvas.width, canvas.height, 1);
+        this.reveal = null;
+      } else {
+        // The old one is out of the way before the new one is far.
+        const gone = Math.max(0, 1 - t * 4);
+        labels(reveal.old, gone);
+        labels(reveal.next, Math.min(1, Math.max(0, (t - 0.2) * 2.5)));
+        ctx.beginPath();
+        ctx.rect(left, 0, wide, bottom);
+        ctx.clip();
+        if (reveal.slide) {
+          const dx = reveal.slide * SLIDE_PX * dpr;
+          part(reveal.old, left, 0, wide, bottom, gone, -dx * eased);
+          part(reveal.next, left, 0, wide, bottom, eased, dx * (1 - eased));
+        } else {
+          part(reveal.old, left, 0, wide, bottom, gone);
+          part(reveal.next, left, 0, Math.round(4 * dpr + (plotW * dpr + pad.right * dpr) * (reveal.old ? 1 - (1 - Math.max(0, (t - 0.12) / 0.88)) ** 3 : eased)), bottom, 1);
+        }
+        nextChartFrame(this);
+      }
+      ctx.restore();
+      // What is marked on the line comes once the line is there.
+      const shown = t < 1 ? Math.max(0, (eased - 0.8) * 5) : 1;
+      this.marks.canvas.style.opacity = shown;
+      this.onReveal?.(shown);
     },
 
     drawMarks() {
-      if (!this.frame || this.reveal) return;
+      if (!this.frame) return;
       const now = [this.frame, state.selectedHistoryDate, this.hoverIndex];
       if (this.markedFor && now.every((value, i) => value === this.markedFor[i])) return;
       this.markedFor = now;
       this.clearMarks();
-      this.markOn(this.marks);
+      this.mark();
     },
 
     // An empty layer is left alone: it takes memory the size of the chart.
@@ -461,24 +414,16 @@
       this.marked = false;
     },
 
-    // Draws the marks on a layer; what is marked is up to each chart.
-    markOn(ctx) {
-      this.markCtx = ctx;
-      this.mark();
-    },
-
     startMark() {
-      if (this.markCtx === this.marks && !this.marked) {
+      if (!this.marked) {
         this.marked = true;
         this.clear(this.marks);
       }
-      return this.markCtx;
+      return this.marks;
     },
 
-    // Where a line runs at x, also while it morphs.
-    markY(name, series, i, x) {
-      const { lines, morphing, range, plotH } = this.frame;
-      return morphing ? yOnLine(lines[name], x) : this.yOf(series[i], range, plotH);
+    markY(series, i) {
+      return this.yOf(series[i], this.frame.range, this.frame.plotH);
     },
 
     markDot(x, y, color, r = 3.4) {
@@ -532,19 +477,79 @@
       this.tooltip.hidden = true;
       this.drawMarks();
     },
+
+    // One day against the close before it, the dashed line: what is above it
+    // is green, what is under it red. A ring marks where the day began, a dot
+    // where it is now.
+    drawDay(slice, pts, range, plotW, plotH) {
+      const { ctx, pad } = this;
+      const { colors, error, card } = chartStyles();
+      const y = this.yOf(slice.previous, range, plotH);
+      const right = pad.left + plotW;
+      const halves = [[colors.invested, 0, y], [error, y, this.height]];
+      for (const [color, top, bottom] of halves) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, top, this.width, bottom - top);
+        ctx.clip();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.14;
+        ctx.beginPath();
+        traceSmoothLine(ctx, pts);
+        ctx.lineTo(pts[pts.length - 1].x, y);
+        ctx.lineTo(pts[0].x, y);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.1;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        traceSmoothLine(ctx, pts);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = colors.text;
+      ctx.globalAlpha = 0.8;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = card;
+      ctx.fill();
+      ctx.strokeStyle = dayColor(slice, slice.values[0]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      const now = pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.arc(now.x, now.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = dayColor(slice, slice.values.findLast((v) => v != null));
+      ctx.fill();
+    },
   };
 
   const valuationChart = {
     ...chartBase,
     scrubbing: false,
 
-    placeLiveDot(point, opacity = 1) {
+    placeLiveDot(point, color = '') {
       const dot = $('chart-live-dot');
       if (!dot) return;
       dot.hidden = !point;
       if (!point) return;
+      dot.style.color = color;
       dot.style.transform = `translate(${point.x}px, ${point.y}px)`;
-      dot.style.opacity = String(opacity);
+    },
+
+    onReveal(shown) {
+      const dot = $('chart-live-dot');
+      if (dot) dot.style.opacity = shown;
     },
 
     onEmpty() {
@@ -558,6 +563,7 @@
       // mouse keeps the hover tooltip and selects on click or drag.
       const selectAt = (x) => {
         const idx = this.indexAt(x);
+        if (this.visibleSlice()?.day) return this.showMoment(idx);
         const date = idx != null ? this.visibleSlice()?.dates[idx] : null;
         if (date) selectGraphDate(date);
       };
@@ -581,6 +587,10 @@
         if (!this.scrubbing) return;
         scrub.flush();
         this.scrubbing = false;
+        if (state.dayMoment) {
+          state.dayMoment = null;
+          renderGraphHeader();
+        }
         if (e.pointerType !== 'mouse') {
           this.hoverIndex = null;
           this.drawMarks();
@@ -608,14 +618,32 @@
       });
     },
 
+    // Under the finger on a day: the header shows that moment.
+    showMoment(idx) {
+      const slice = this.visibleSlice();
+      if (idx == null || slice.values[idx] == null) return;
+      this.hoverIndex = idx;
+      this.drawMarks();
+      state.dayMoment = { time: slice.dates[idx], value: slice.values[idx], previous: slice.previous };
+      renderGraphHeader();
+    },
+
     // The days in the window, kept until the window or the data changes.
-    sliceMemo: { win: null, slice: null },
+    sliceMemo: { win: null, day: null, slice: null },
 
     visibleSlice() {
       const data = state.latestPortfolioHistoryData;
       if (!data?.dates?.length) return null;
       const win = graphWindow();
-      if (this.sliceMemo.win === win) return this.sliceMemo.slice;
+      const day = dayChart(win);
+      if (this.sliceMemo.win === win && this.sliceMemo.day === day) return this.sliceMemo.slice;
+      if (day) {
+        const slice = daySlice(day);
+        this.sliceMemo = { win, day, slice };
+        return slice;
+      }
+      // Until the day is here, the chart keeps what it shows.
+      if (dayChartPending(win)) return this.sliceMemo.slice;
       const { startIdx, endIdx } = win;
       const slice = {
         dates: data.dates.slice(startIdx, endIdx + 1),
@@ -623,7 +651,7 @@
         invested: data.invested.slice(startIdx, endIdx + 1),
         openCost: (data.open_cost || []).slice(startIdx, endIdx + 1),
       };
-      this.sliceMemo = { win, slice };
+      this.sliceMemo = { win, day, slice };
       return slice;
     },
 
@@ -637,6 +665,10 @@
           if (value > dataMax) dataMax = value;
         }
       }
+      if (slice.previous > 0) {
+        dataMin = Math.min(dataMin, slice.previous);
+        dataMax = Math.max(dataMax, slice.previous);
+      }
       if (dataMin > dataMax) return { min: 0, max: 1 };
       if (state.chartAutoScale) {
         const span = dataMax - dataMin || Math.abs(dataMax) || 1;
@@ -648,6 +680,13 @@
     showTooltip(idx, e) {
       const slice = this.visibleSlice();
       if (!slice) return;
+      if (slice.day) {
+        if (slice.values[idx] == null) return;
+        setHtml(this.tooltip, dayTooltipHtml(slice, idx, 'Portfolio value', formatEur));
+        this.tooltip.hidden = false;
+        this.placeTooltip(e);
+        return;
+      }
       const row = (kind, label, value) => `
         <div class="chart-tooltip-row">
           <i class="legend-swatch ${kind}"></i>
@@ -667,48 +706,43 @@
       const { plotW, plotH } = this.layout();
       const { ctx, pad } = this;
       this.clear(ctx);
-      const morph = chartRevealState(this, this.yRange(slice));
-      const { progress, range } = morph;
-      this.shownRange = range;
+      const range = this.yRange(slice);
       const { colors } = chartStyles();
-      this.drawAxes(slice, range, plotW, plotH, morph);
+      this.drawAxes(slice, range, plotW, plotH);
 
       const valuePts = this.points(slice.values, slice, range, plotW, plotH);
-      const lines = chartFrame(this, {
-        value: { pts: valuePts },
-        invested: { pts: this.points(slice.invested, slice, range, plotW, plotH), linear: true },
-        open: { pts: this.points(slice.openCost, slice, range, plotW, plotH), linear: true },
-      }, pad.left, plotW, morph);
-      const morphing = lines.value !== valuePts;
-      const trace = morphing ? tracePolyline : traceSmoothLine;
-      this.frame = { slice, range, lines, morphing, plotW, plotH };
+      this.frame = { slice, range, plotW, plotH };
+      this.placeLiveDot(
+        state.chartRangeOffset === 0 ? valuePts[valuePts.length - 1] : null,
+        slice.day ? dayColor(slice, slice.values.findLast((v) => v != null)) : '',
+      );
+      if (slice.day) return this.drawDay(slice, valuePts, range, plotW, plotH);
 
       // A day window shows the days before it for context, dimmed.
       const win = graphWindow();
       const dimIdx = win.oneDay && win.baselineIdx > win.startIdx ? win.baselineIdx - win.startIdx : 0;
       const dimX = dimIdx ? valuePts[dimIdx]?.x : null;
-      const contextPts = dimX != null ? lines.value.filter((p) => p.x <= dimX + 0.01) : [];
-      const livePts = dimX != null ? lines.value.filter((p) => p.x >= dimX - 0.01) : lines.value;
+      const contextPts = dimX != null ? valuePts.filter((p) => p.x <= dimX + 0.01) : [];
+      const livePts = dimX != null ? valuePts.filter((p) => p.x >= dimX - 0.01) : valuePts;
 
       ctx.save();
       ctx.beginPath();
       ctx.rect(pad.left - 4, pad.top - 4, plotW + 8, plotH + 8);
       ctx.clip();
-      if (morph.fresh) ctx.globalAlpha = progress;
-      fillArea(ctx, livePts, this.yOf(Math.max(0, range.min), range, plotH), pad.top, colors, trace);
-      this.drawFlows(slice, plotW, plotH, colors, progress < 1 ? progress : 1);
+      fillArea(ctx, livePts, this.yOf(Math.max(0, range.min), range, plotH), pad.top, colors);
+      this.drawFlows(slice, plotW, plotH, colors);
 
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = colors.invested;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      tracePolyline(ctx, lines.invested);
+      tracePolyline(ctx, this.points(slice.invested, slice, range, plotW, plotH));
       ctx.stroke();
 
       ctx.setLineDash([1.5, 3.5]);
       ctx.strokeStyle = colors.open;
       ctx.beginPath();
-      tracePolyline(ctx, lines.open);
+      tracePolyline(ctx, this.points(slice.openCost, slice, range, plotW, plotH));
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -720,17 +754,14 @@
         const alpha = ctx.globalAlpha;
         ctx.globalAlpha = alpha * 0.32;
         ctx.beginPath();
-        trace(ctx, contextPts);
+        traceSmoothLine(ctx, contextPts);
         ctx.stroke();
         ctx.globalAlpha = alpha;
       }
       ctx.beginPath();
-      trace(ctx, livePts);
+      traceSmoothLine(ctx, livePts);
       ctx.stroke();
       ctx.restore();
-
-      const lastPt = lines.value[lines.value.length - 1];
-      this.placeLiveDot(state.chartRangeOffset === 0 ? lastPt : null, morph.fresh ? progress : 1);
     },
 
     // The selected day and the hovered one, on the line as it is drawn.
@@ -744,7 +775,7 @@
         const x = this.xOf(mi, slice.dates, plotW);
         this.markLine(x, colors.value, { dash: [3, 4], width: 1.2 });
         if (slice.values[mi] != null && this.hoverIndex !== mi) {
-          this.markDot(x, this.markY('value', slice.values, mi, x), colors.value, 3.6);
+          this.markDot(x, this.markY(slice.values, mi), colors.value, 3.6);
         }
       }
 
@@ -752,9 +783,9 @@
       if (i != null && slice.dates[i]) {
         const x = this.xOf(i, slice.dates, plotW);
         this.markLine(x, colors.text, { dash: [2, 3], alpha: 0.45 });
-        if (slice.values[i] != null) this.markDot(x, this.markY('value', slice.values, i, x), colors.value);
-        if (slice.invested[i] != null) this.markDot(x, this.markY('invested', slice.invested, i, x), colors.invested);
-        if (slice.openCost[i] != null) this.markDot(x, this.markY('open', slice.openCost, i, x), colors.open);
+        if (slice.values[i] != null) this.markDot(x, this.markY(slice.values, i), slice.day ? dayColor(slice, slice.values[i]) : colors.value);
+        if (slice.invested[i] != null) this.markDot(x, this.markY(slice.invested, i), colors.invested);
+        if (slice.openCost[i] != null) this.markDot(x, this.markY(slice.openCost, i), colors.open);
       }
     },
 
@@ -763,9 +794,9 @@
     // apart share a bar.
     flowBars: [],
 
-    drawFlows(slice, plotW, plotH, colors, alpha) {
+    drawFlows(slice, plotW, plotH, colors) {
       this.flowBars = [];
-      const flows = windowFlows();
+      const flows = showsFlows() ? windowFlows() : [];
       if (!flows.length) return;
       const { ctx, pad } = this;
       const buckets = new Map();
@@ -786,7 +817,7 @@
         height: Math.max(3, tall * Math.sqrt(Math.abs(bucket.amount) / max)),
         color: bucket.amount > 0 ? colors.invested : colors.text,
       }));
-      for (const bar of this.flowBars) this.drawFlowBar(ctx, bar, alpha * 0.55);
+      for (const bar of this.flowBars) this.drawFlowBar(ctx, bar, 0.55);
     },
 
     drawFlowBar(ctx, { x, base, height, color }, alpha) {
@@ -822,11 +853,32 @@
 
     sliceMemo: { data: null, range: null, slice: null },
 
+    // The money in it, or the price of one share: the same purchases on both.
+    showsPrice() {
+      return state.lotChartView === 'price' && Boolean(state.lotChartData?.price?.dates.length);
+    },
+
+    axisText(value, step) {
+      if (!this.showsPrice()) return formatAxisEur(value, step);
+      return formatPrice(value, positionDay()?.price?.currency || state.lotChartData.price.currency, step < 1 ? 2 : 0);
+    },
+
     visibleSlice() {
-      const data = state.lotChartData;
-      if (!data?.dates?.length) return null;
+      const money = state.lotChartData;
+      if (!money?.dates?.length) return null;
+      const day = positionDay();
+      const data = this.showsPrice() ? day?.price || money.price : day || money;
       if (this.sliceMemo.data === data && this.sliceMemo.range === state.selectedPerfRange) return this.sliceMemo.slice;
-      const [start, end] = getChartRangeBounds(state.selectedPerfRange, data.dates);
+      if (day && data.times) {
+        const slice = daySlice(data);
+        this.sliceMemo = { data, range: state.selectedPerfRange, slice };
+        return slice;
+      }
+      // Until the day is here, the chart keeps what it shows.
+      if (positionDayPending()) return this.sliceMemo.slice;
+      // All starts at the first purchase, also for the price.
+      const bounds = getChartRangeBounds(state.selectedPerfRange === '1D' ? '1W' : state.selectedPerfRange, data.dates);
+      const [start, end] = state.selectedPerfRange === 'MAX' ? [money.dates[0], bounds[1]] : bounds;
       const startIdx = Math.max(0, data.dates.findIndex((d) => d >= start));
       const endIdx = Math.max(startIdx, lastIndexWhere(data.dates, (d) => d <= end));
       const slice = {
@@ -836,13 +888,15 @@
         cost: data.cost ?? null,
         mode: data.mode || 'lot',
         buys: data.buys || null,
+        orders: data.orders || null,
+        currency: data.currency || null,
       };
       this.sliceMemo = { data, range: state.selectedPerfRange, slice };
       return slice;
     },
 
     yRange(slice) {
-      const nums = [...slice.values, ...(slice.costs || []), slice.cost].filter((v) => v != null);
+      const nums = [...slice.values, ...(slice.costs || []), slice.cost, slice.previous].filter((v) => v != null);
       if (!nums.length) return { min: 0, max: 1 };
       const dataMin = Math.min(...nums);
       const dataMax = Math.max(...nums);
@@ -853,6 +907,15 @@
     showTooltip(idx, e) {
       const slice = this.visibleSlice();
       if (!slice) return;
+      if (slice.day) {
+        this.tooltip.hidden = slice.values[idx] == null;
+        if (this.tooltip.hidden) return;
+        const price = this.showsPrice();
+        setHtml(this.tooltip, dayTooltipHtml(slice, idx, price ? 'Price' : 'Position value', price ? (v) => formatPrice(v, slice.currency) : formatEur));
+        this.placeTooltip(e);
+        return;
+      }
+      if (slice.mode === 'price') return this.showPriceTooltip(slice, idx, e);
       const value = slice.values[idx] ?? 0;
       const cost = slice.costs ? slice.costs[idx] : slice.cost;
       const valueLabel = slice.mode === 'position' ? 'Position value' : 'Lot value';
@@ -879,24 +942,70 @@
       this.placeTooltip(e);
     },
 
+    showPriceTooltip(slice, idx, e) {
+      const row = (swatch, label, value) => `
+        <div class="chart-tooltip-row">${swatch ? `<i class="legend-swatch ${swatch}"></i>` : ''}<span>${label}</span><strong>${value}</strong></div>`;
+      setHtml(this.tooltip, `
+        <div class="chart-tooltip-date">${formatDay(slice.dates[idx])}</div>
+        ${row('value', 'Price', formatPrice(slice.values[idx], slice.currency))}
+        ${slice.cost != null ? row('invested', 'Your average', formatPrice(slice.cost, slice.currency)) : ''}
+        ${this.placedOrders(slice).filter((o) => o.i === idx).map((o) => (
+          row(o.sell ? 'sell' : 'buy', `${o.sell ? 'Sold' : 'Bought'} ${formatShares(o.qty)} at ${formatPrice(o.price, slice.currency)}`, formatEur(o.eur))
+        )).join('')}
+      `);
+      this.tooltip.hidden = false;
+      this.placeTooltip(e);
+    },
+
+    // Each order on the day of the chart it belongs to.
+    placedOrders(slice) {
+      const last = slice.dates[slice.dates.length - 1];
+      return (slice.orders || []).filter((o) => o.date >= slice.dates[0] && o.date <= last)
+        .map((o) => ({ ...o, i: slice.dates.findIndex((d) => d >= o.date) }));
+    },
+
+    // On the price: a dot per order, as big as the money in it.
+    drawOrders(slice, plotW, colors) {
+      const orders = this.placedOrders(slice);
+      if (!orders.length) return;
+      const { ctx } = this;
+      const largest = Math.max(...slice.orders.map((o) => o.eur), 1);
+      ctx.save();
+      ctx.lineWidth = 1.8;
+      // The big ones first, so a small one next to it stays visible.
+      for (const o of orders.sort((a, b) => b.eur - a.eur)) {
+        const x = this.xOf(o.i, slice.dates, plotW);
+        const y = this.markY(slice.values, o.i);
+        if (y == null) continue;
+        const color = o.sell ? chartStyles().error : colors.invested;
+        ctx.beginPath();
+        ctx.arc(x, y, 3 + 11 * Math.sqrt(o.eur / largest), 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.28;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
     // A newly opened position starts from nothing, not from the last one.
     reset() {
       this.drawn = null;
       this.reveal = null;
-      this.shownRange = null;
-      this.lastFrame = null;
+      this.frame = null;
       this.hoverIndex = null;
+      this.sliceMemo = { data: null, range: null, slice: null };
     },
 
     drawLines(slice) {
       const { plotW, plotH } = this.layout();
       const { ctx, pad } = this;
       this.clear(ctx);
-      const morph = chartRevealState(this, this.yRange(slice));
-      const { progress, range } = morph;
-      this.shownRange = range;
+      const range = this.yRange(slice);
       const { colors, card } = chartStyles();
-      this.drawAxes(slice, range, plotW, plotH, morph);
+      this.drawAxes(slice, range, plotW, plotH);
 
       const valuePts = this.points(slice.values, slice, range, plotW, plotH);
       let costPts = [];
@@ -905,42 +1014,38 @@
         const y = this.yOf(slice.cost, range, plotH);
         costPts = [{ x: pad.left, y }, { x: pad.left + plotW, y }];
       }
-      const lines = chartFrame(this, {
-        value: { pts: valuePts },
-        cost: { pts: costPts, linear: true },
-      }, pad.left, plotW, morph);
-      const morphing = lines.value !== valuePts;
-      const trace = morphing ? tracePolyline : traceSmoothLine;
-      this.frame = { slice, range, lines, morphing, plotW, plotH };
+      this.frame = { slice, range, plotW, plotH };
+      if (slice.day) return this.drawDay(slice, valuePts, range, plotW, plotH);
 
       ctx.save();
       ctx.beginPath();
       ctx.rect(pad.left - 4, pad.top - 4, plotW + 8, plotH + 8);
       ctx.clip();
-      if (morph.fresh) ctx.globalAlpha = progress;
 
-      if (lines.cost.length) {
+      if (costPts.length) {
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = colors.invested;
         ctx.lineWidth = slice.costs ? 1.6 : 1.5;
         ctx.beginPath();
-        tracePolyline(ctx, lines.cost);
+        tracePolyline(ctx, costPts);
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
       // The area represents the value series; always close it at the bottom of
       // the plot. A cost baseline can put fill above earlier value points.
-      fillArea(ctx, lines.value, pad.top + plotH, pad.top, colors, trace);
+      fillArea(ctx, valuePts, pad.top + plotH, pad.top, colors);
 
       ctx.strokeStyle = colors.value;
       ctx.lineWidth = 2.1;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
-      trace(ctx, lines.value);
+      traceSmoothLine(ctx, valuePts);
       ctx.stroke();
       ctx.restore();
+
+      if (slice.orders) this.drawOrders(slice, plotW, colors);
 
       // Each purchase sits on the value line on the day it was bought.
       if (slice.buys?.length) {
@@ -948,8 +1053,7 @@
         const last = slice.dates[slice.dates.length - 1];
         const seenBuys = new Set();
         ctx.save();
-        if (morph.fresh) ctx.globalAlpha = progress;
-        ctx.fillStyle = card;
+          ctx.fillStyle = card;
         ctx.strokeStyle = colors.invested;
         ctx.lineWidth = 1.8;
         for (const buy of slice.buys) {
@@ -958,7 +1062,7 @@
           if (i < 0 || slice.values[i] == null || seenBuys.has(i)) continue;
           seenBuys.add(i);
           const x = this.xOf(i, slice.dates, plotW);
-          const y = this.markY('value', slice.values, i, x);
+          const y = this.markY(slice.values, i);
           if (y == null) continue;
           ctx.beginPath();
           ctx.arc(x, y, 3.6, 0, Math.PI * 2);
@@ -976,7 +1080,7 @@
       const { colors } = chartStyles();
       const x = this.xOf(i, slice.dates, plotW);
       this.markLine(x, colors.text, { dash: [2, 3], alpha: 0.45, width: 1 });
-      if (slice.values[i] != null) this.markDot(x, this.markY('value', slice.values, i, x), colors.value);
-      if (slice.costs?.[i] != null) this.markDot(x, this.markY('cost', slice.costs, i, x), colors.invested);
+      if (slice.values[i] != null) this.markDot(x, this.markY(slice.values, i), slice.day ? dayColor(slice, slice.values[i]) : colors.value);
+      if (slice.costs?.[i] != null) this.markDot(x, this.markY(slice.costs, i), colors.invested);
     },
   };

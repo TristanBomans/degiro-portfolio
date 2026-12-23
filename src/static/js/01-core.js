@@ -1,8 +1,8 @@
   const VIEW_META = {
     portfolio: { title: 'Portfolio', subtitle: 'Value, positions and return over any period' },
     history: { title: 'History', subtitle: 'Market result per year and month' },
-    plan: { title: 'Monthly buy', subtitle: 'What to buy this month, and the mix you work toward' },
-    tax: { title: 'Capital gains tax', subtitle: 'Realised result, exemption and what-if sales' },
+    plan: { title: 'Monthly buy', subtitle: 'Your next buy, what it brings and where it leads' },
+    tax: { title: 'Capital gains tax', subtitle: 'What you owe on what you sold, and what a sale would cost' },
     settings: { title: 'Settings', subtitle: 'Import, display, mailbox and data' },
   };
 
@@ -33,6 +33,8 @@
     perfOverlayHistoryEntry: false,
     perfOverlayTrigger: null,
     lotChartData: null,
+    dayMoment: null,
+    lotChartView: 'money',
     latestPortfolioHistoryData: null,
     selectedHistoryDate: null,
     chartRangeOffset: 0,
@@ -48,11 +50,10 @@
     capitalGains: null,
     taxYear: new Date().getFullYear(),
     taxSims: [],
-    taxSimMode: 'shares',
-    taxSimKey: null,
-    taxDraftQty: 0,
-    taxFreeQty: 0,
-    taxPlanEnter: -1,
+    taxMode: 'actual',
+    // A hand on a What-if handle: the page waits with drawing again.
+    taxPulling: false,
+    taxStale: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -381,7 +382,8 @@
   function parseDayMs(date) {
     let ms = dayTimes.get(date);
     if (ms === undefined) {
-      ms = new Date(`${date}T00:00:00`).getTime();
+      // A moment of a day has its time with it (the day chart).
+      ms = new Date(date.length > 10 ? date : `${date}T00:00:00`).getTime();
       dayTimes.set(date, ms);
     }
     return ms;
@@ -420,13 +422,23 @@
     if (dates.length <= 4) return dates;
     const t0 = parseDayMs(dates[0]);
     const t1 = parseDayMs(dates[dates.length - 1]);
+    if (dates[0].length > 10) {
+      const hour = new Date(t0 + (t1 - t0) / 2);
+      hour.setMinutes(0, 0, 0);
+      return [dates[0], hour.toISOString(), dates[dates.length - 1]];
+    }
     const mid = new Date(t0 + (t1 - t0) / 2);
     const midDate = `${mid.getFullYear()}-${String(mid.getMonth() + 1).padStart(2, '0')}-${String(mid.getDate()).padStart(2, '0')}`;
     return [dates[0], midDate, dates[dates.length - 1]];
   }
 
+  function formatClock(time) {
+    return new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+
   // Short windows label days ("Nov 27"), longer ones months ("Nov 26").
   function formatAxisDate(date, dates) {
+    if (date.length > 10) return formatClock(date);
     const spanDays = dates?.length > 1 ? (parseDayMs(dates[dates.length - 1]) - parseDayMs(dates[0])) / 86400000 : 0;
     const options = spanDays && spanDays < 120 ? { month: 'short', day: 'numeric' } : { month: 'short', year: '2-digit' };
     return formatDayAs(date, options);
@@ -461,10 +473,10 @@
     return ({ USD: '$', EUR: '€', GBP: '£', JPY: '¥', SEK: 'SEK', NOK: 'NOK', DKK: 'DKK', CHF: 'CHF', CAD: 'C$', AUD: 'A$' })[currency] || currency;
   }
 
-  function formatPrice(price, currency) {
+  function formatPrice(price, currency, digits = 2) {
     if (price == null) return '—';
     const symbol = getCurrencySymbol(currency);
-    const n = formatNumber(price, 2);
+    const n = formatNumber(price, digits);
     return ['$', '€', '£', '¥', 'C$', 'A$'].includes(symbol) ? `${symbol}${n}` : `${n} ${symbol}`;
   }
 

@@ -48,12 +48,16 @@
     if (holding.kind === 'closed') return { eur: holding.gain_eur, pct: holding.gain_pct, horizon: 'realised' };
     const range = state.selectedPerfRange;
     if (range === 'MAX') return { eur: holding.gain_eur, pct: holding.gain_pct, horizon: 'since purchase' };
+    if (range === '1D') {
+      const horizon = dayChangeHorizon();
+      return { ...(positionDayChange(holding) || { pending: true }), horizon: horizon === '1d' ? 'today' : horizon };
+    }
     const horizon = RANGE_HORIZON[range] || rangeLabel(range);
     const ctx = state.positionContext;
     if (ctx && ctx.key === holding.key && ctx.range === range && ctx.eur != null) return { ...ctx, horizon };
     const data = state.lotChartData;
     if (!data || data.mode !== 'position' || !data.dates?.length) return { pending: true, horizon };
-    const [start, end] = getChartRangeBounds(range, data.dates);
+    const [start, end] = getPeriodBounds(range, data.dates);
     const b = lastIndexWhere(data.dates, (d) => d < start);
     const e = lastIndexWhere(data.dates, (d) => d <= end);
     if (e < 0) return { pending: true, horizon };
@@ -74,11 +78,17 @@
     const change = lot
       ? { eur: lot.gain_eur, pct: lot.gain_pct, horizon: lot.sell_date ? `${formatDay(lot.date)} → ${formatDay(lot.sell_date)}` : `since ${formatDay(lot.date)}` }
       : sheetChange(holding);
+    const compare = lot || closed ? null : fundCompare(holding, change);
     setHtml($('position-hero'), summaryHtml({
       label: lot ? (lot.sell_date ? 'Purchase, sold for' : 'Purchase, worth now') : (closed ? 'Sold for' : 'Value'),
       value: (lot ? lot.value_eur : holding.value_eur) ?? 0,
       change: change.eur != null || change.pending ? change : null,
-    }));
+    }) + (compare ? fundCompareHtml(holding, compare) : ''));
+    // A phone has no room for the bars: there the chart's two tabs carry the figures.
+    $('position-hero').classList.toggle('has-compare', Boolean(compare));
+    for (const [view, value] of [['money', compare?.mine], ['price', compare?.price]]) {
+      setHtml($('lot-view-selector').querySelector(`[data-lot-view="${view}"] b`), value != null ? `<span class="${numberClass(value)}">${formatPct(value)}</span>` : '');
+    }
   }
 
   function lotPurchaseCosts(lot) {
@@ -130,7 +140,35 @@
     renderPositionHero();
 
     $('lot-detail-meta').innerHTML = lot ? lotDetailHtml(holding, lot) : positionStatsHtml(holding);
-    $('lot-legend-buys').hidden = Boolean(lot) || !(holding.lots || []).length;
+    renderLotLegend();
+  }
+
+  // My money or the price of one share, and what is drawn for each.
+  function renderLotLegend() {
+    const lot = Boolean(state.selectedLotId);
+    const price = !lot && state.lotChartView === 'price';
+    const item = (swatch, text) => `<span class="legend-item"><i class="legend-swatch ${swatch}"></i> ${text}</span>`;
+    const orders = state.lotChartData?.price?.orders || [];
+    setHtml($('lot-chart-legend'), positionDay() ? item('previous', 'Previous close') : price
+      ? [item('value', 'Price'), state.lotChartData?.price?.cost != null ? item('invested', 'Average') : '', item('buy', 'Bought'), orders.some((o) => o.sell) ? item('sell', 'Sold') : ''].join('')
+      : [item('value', 'Value'), item('invested', 'Cost'), lot ? '' : item('buy', 'Purchase')].join(''));
+    const view = $('lot-view-selector');
+    view.hidden = lot;
+    for (const btn of view.children) {
+      const on = (btn.dataset.lotView === 'price') === price;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+    syncSegIndicator(view);
+  }
+
+  function setLotChartView(view) {
+    if (view === state.lotChartView) return;
+    state.lotChartView = view;
+    renderLotLegend();
+    lotChart.hoverIndex = null;
+    startChartReveal(lotChart);
+    lotChart.draw();
   }
 
   // Under it: tax and every purchase.
@@ -148,29 +186,27 @@
     return members.map((m) => ({ key: String(m.key).replace(/-sold$/, ''), broker: brokerOf(m), merged: Boolean(holding.merged) }));
   }
 
+  // One line, the rest is a tap away: What if opens on this position.
   function positionTaxSellHtml(holding) {
     const year = currentTaxYear();
-    const lines = taxKeysOf(holding).map(({ key, broker, merged }) => {
+    const lines = taxKeysOf(holding).map(({ key, broker }) => {
       const position = taxPosition(key);
-      if (!position || position.price_eur == null) return '';
-      const planned = state.taxSims.filter((sim) => sim.key === key).reduce((sum, sim) => sum + sim.qty, 0);
-      const left = taxAvailable(key);
-      const free = left > 1e-8 ? Math.min(left, taxFreeQty(key, state.taxSims, year)) : 0;
-      const sellAll = left > 1e-8 ? simulateTaxSales([...state.taxSims, { key, qty: left }], year).pop() : null;
-      const freeText = left <= 1e-8 ? 'All shares are in your plan'
-        : free >= left - 1e-8 ? `All ${formatShareCount(roundSimQty(position, left))} tax-free`
-          : free > 0 ? `${formatShareCount(free)} tax-free · ${formatShortEur(free * position.price_eur)}`
-            : 'No tax-free room left this year';
-      return `
-        <div class="position-tax-row">
-          <span>
-            <strong>${merged ? `${escapeHtml(broker)} · ` : ''}${freeText}</strong>
-            <small>${sellAll ? `Selling everything: ${sellAll.gain_eur >= 0 ? `${formatSignedEur(sellAll.gain_eur)} gain` : `${formatEur(-sellAll.gain_eur)} loss`} for tax` : ''}${planned > 0 ? `${sellAll ? ' · ' : ''}${formatShareCount(planned)} in your plan` : ''}</small>
-          </span>
-          <button class="btn btn-outline btn-tiny" type="button" data-sheet-simulate="${escapeHtml(key)}"${left <= 1e-8 ? ' disabled' : ''}>Simulate</button>
-        </div>`;
-    }).join('');
-    return lines ? `<div class="position-tax-head"><span>If you sell in ${year}</span><button class="btn btn-ghost btn-tiny" type="button" data-sheet-tax>Tax overview</button></div>${lines}` : '';
+      if (!position || position.price_eur == null) return null;
+      const held = taxHeld(key);
+      // As it stands today, whatever the What if page has pulled out.
+      const free = Math.min(held, taxFreeQty(key, [], year));
+      const answer = free >= held - 1e-8 ? 'All tax-free'
+        : free > 0 ? `${formatShortEur(free * position.price_eur)} tax-free` : 'Taxed';
+      return { key, broker, answer };
+    }).filter(Boolean);
+    // The same at every broker is said once.
+    const same = lines.every((line) => line.answer === lines[0].answer);
+    return (same ? lines.slice(0, 1) : lines).map(({ key, broker, answer }) => `
+      <button class="position-sell" type="button" data-sheet-simulate="${escapeHtml(key)}">
+        <span>If you sell in ${year}${same ? '' : ` · ${escapeHtml(broker)}`}</span>
+        <strong>${answer}</strong>
+        ${CHEVRON_SVG}
+      </button>`).join('');
   }
 
   function positionTaxSalesHtml(holding) {
@@ -197,20 +233,7 @@
       : '';
     el.innerHTML = html;
     el.hidden = !html;
-  }
-
-  // The simulator opens on top of the sheet, straight at the amount.
-  function openTaxSimFor(key) {
-    if (!taxPosition(key)) return;
-    if (state.taxYear !== currentTaxYear()) {
-      state.taxYear = currentTaxYear();
-      renderTax();
-    }
-    state.taxSimKey = key;
-    state.taxDraftQty = 0;
-    $('tax-sim-amount').value = '';
-    openOverlay('tax-sim-overlay');
-    showTaxStep('amount');
+    el.classList.toggle('is-plain', Boolean(html) && holding.kind !== 'closed');
   }
 
   // Back from Tax to the position: an open position if there still is one.
@@ -369,7 +392,10 @@
 
   function prefetchPosition(key) {
     const holding = findHolding(key);
-    if (holding) prefetch(positionChartUrls(holding));
+    if (!holding) return;
+    prefetch(positionChartUrls(holding));
+    const day = positionDayUrl(holding);
+    if (state.selectedChartRange === '1D' && canAskDay(graphWindow('1D', 0), day)) prefetch([day]);
   }
 
   function prefetchLot(lotId) {
@@ -387,6 +413,7 @@
       state.lotChartData = { ...build(answers), answers };
       renderLotRangeButtons();
       if (!state.selectedLotId) renderPositionHero();
+      renderLotLegend();
       // A chart that is there from the start does not fade in as well.
       if (before || state.lotChartLoading) startChartReveal(lotChart);
       lotChart.draw();
@@ -408,7 +435,7 @@
   }
 
   function loadLotChart(holding, lot) {
-    // The chart on screen stays until the new one is here, then morphs into it.
+    // The chart on screen stays until the new one is here, then makes way for it.
     if (!holding || !lot?.date) return Promise.resolve();
     return loadChart(
       [lotChartUrl(holding, lot)],
@@ -424,6 +451,7 @@
         ...sumSeries(answers.map((data) => ({ dates: data.dates || [], values: data.values || [], costs: data.costs || [] }))),
         mode: 'position',
         buys: (holding.lots || []).map((lot) => ({ date: lot.date, id: lot.id })),
+        price: priceChartData(holding, answers),
       }),
       () => state.selectedHoldingKey === holding.key && !state.selectedLotId,
     );
@@ -680,10 +708,11 @@
     });
   }
 
-  // The sheet's chart starts on the range the list shows (a day is too short
-  // for a position's chart, so that opens on the week).
-  function sheetRangeFor(range) {
-    return { '1D': '1W', MONTH: '1M' }[range] || range;
+  // The sheet's chart starts on the range the list shows. What is sold has no
+  // day of its own.
+  function sheetRangeFor(range, holding) {
+    if (range === '1D' && holding?.kind === 'closed') return '1W';
+    return range === 'MONTH' ? '1M' : range;
   }
 
   async function openHoldingPerformance(key, trigger = null) {
@@ -693,9 +722,9 @@
 
     const row = state.positionRows?.get(key);
     state.positionContext = row && isLatestSelection()
-      ? { key, eur: row.changeEur, pct: row.changePct, range: state.selectedChartRange }
+      ? { key, eur: row.changeEur, pct: row.changePct, pricePct: row.pricePct, range: state.selectedChartRange }
       : null;
-    state.selectedPerfRange = sheetRangeFor(state.selectedChartRange);
+    state.selectedPerfRange = sheetRangeFor(state.selectedChartRange, findHolding(key));
     state.perfOverlayTrigger = trigger || document.activeElement;
     state.perfOverlayOpen = true;
     const overlay = $('performance-overlay');
@@ -711,6 +740,7 @@
     // coming up. Its chart and purchases, still under the edge of the screen
     // then, are filled in right after.
     state.lotChartData = null;
+    state.lotChartView = 'money';
     lotChart.reset();
     state.selectedHoldingKey = key;
     state.selectedLotId = null;
@@ -719,6 +749,7 @@
       if (!state.perfOverlayOpen || state.selectedHoldingKey !== key || state.selectedLotId) return;
       renderPositionRest();
       loadPositionChart(findHolding(key));
+      loadPositionDay();
     });
     overlay.scrollTop = 0;
     sheet.querySelector('.panel-body').scrollTop = 0;
@@ -744,5 +775,8 @@
     if (!lot) state.selectedLotId = null;
     renderPositionSheet();
     if (lot) loadLotChart(lot.holding, lot.lot);
-    else loadPositionChart(holding);
+    else {
+      loadPositionChart(holding);
+      loadPositionDay();
+    }
   }

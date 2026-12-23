@@ -50,6 +50,7 @@
     const lastDate = dates[dates.length - 1];
     const [lastY, lastM, lastD] = lastDate.split('-').map(Number);
     if (rangeKey === 'MAX') return [dates[0], lastDate];
+    if (rangeKey === '1D') return [tradingDays(dates).at(-1) || lastDate, lastDate];
     if (rangeKey === '1W') return [addDaysToDate(lastY, lastM, lastD, -7), lastDate];
     if (rangeKey === '1M') return [addMonthsToDate(lastY, lastM, lastD, -1), lastDate];
     if (rangeKey === 'YTD') return [`${lastY}-01-01`, lastDate];
@@ -58,6 +59,14 @@
       return [`${lastY + yearOffsets[rangeKey]}-${String(lastM).padStart(2, '0')}-${String(lastD).padStart(2, '0')}`, lastDate];
     }
     return [dates[0], lastDate];
+  }
+
+  // The first and last day that count. A rolling period is measured from the
+  // close on the day it starts, a calendar one from the close before it: the
+  // same as the portfolio's windows, so a position's figures match its row.
+  function getPeriodBounds(rangeKey, dates) {
+    const [start, end] = getChartRangeBounds(rangeKey, dates);
+    return [start && RANGE_SPANS[rangeKey] ? shiftIsoDate(start, { days: 1 }) : start, end];
   }
 
   const RANGE_SPANS = { '1W': { days: 7 }, '1M': { months: 1 }, '1Y': { months: 12 }, '3Y': { months: 36 }, '5Y': { months: 60 } };
@@ -190,7 +199,7 @@
   }
 
   function renderLotRangeButtons() {
-    const ranges = availablePerfRanges(state.lotChartData?.dates);
+    const ranges = [...(openPositionDayUrl() ? ['1D'] : []), ...availablePerfRanges(state.lotChartData?.dates)];
     if (!ranges.includes(state.selectedPerfRange)) {
       state.selectedPerfRange = ranges.includes('MAX') ? 'MAX' : (ranges.includes('YTD') ? 'YTD' : ranges[0]);
     }

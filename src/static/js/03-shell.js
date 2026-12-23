@@ -38,8 +38,9 @@
   }
 
   // Text size: a step of 1px up or down from the body size of this screen
-  // (13 on a phone, 14 wider), shown as a percentage, kept per device. The root scale does the rest
-  // (styles.css); index.html sets it before the first paint too.
+  // (13 on a phone, 14 wider), shown as a percentage, kept per device. The root
+  // scale does the rest (styles.css, where 100% itself follows the screen);
+  // index.html sets it before the first paint too.
   const TEXT_SIZE_KEY = 'degiro-text-size';
   const TEXT_SIZE_STEPS = { min: -3, max: 5 };
   const compactScreen = window.matchMedia('(max-width: 860px)');
@@ -54,8 +55,8 @@
   }
 
   function textScale() {
-    const base = compactScreen.matches ? 13 : 14;
-    return (base + textSizeStep()) / base;
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return root ? root / (compactScreen.matches ? 15 : 16) : 1;
   }
 
   function applyTextSize() {
@@ -84,7 +85,9 @@
   function bindTextSize() {
     applyTextSize();
     $('text-size').addEventListener('input', (e) => setTextSize(Number(e.target.value)));
-    compactScreen.addEventListener?.('change', applyTextSize);
+    // Every width where styles.css changes what 100% is.
+    [compactScreen, window.matchMedia('(min-width: 1200px)'), window.matchMedia('(min-width: 2400px)')]
+      .forEach((screen) => screen.addEventListener?.('change', applyTextSize));
   }
 
   function applyThemeToChart() {

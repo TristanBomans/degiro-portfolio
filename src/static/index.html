@@ -13,6 +13,15 @@
     try {
       var step = Number(localStorage.getItem('degiro-text-size')) || 0;
       var base = matchMedia('(max-width: 860px)').matches ? 13 : 14;
+      // Once: 100% on a desktop became a tenth larger, so a size chosen
+      // before that is counted from the new start and stays what it was.
+      if (localStorage.getItem('degiro-text-base') !== '2') {
+        localStorage.setItem('degiro-text-base', '2');
+        if (step && base === 14) {
+          step = Math.round((base + step) / 1.105 - base);
+          localStorage.setItem('degiro-text-size', String(step));
+        }
+      }
       if (step) document.documentElement.style.setProperty('--text-scale', String((base + step) / base));
     } catch (e) { /* storage off: default size */ }
   </script>
@@ -180,52 +189,7 @@
         </section>
 
         <section class="view" id="view-tax">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <div class="panel-kicker">Meerwaardebelasting</div>
-                <h2 id="tax-summary-title">Capital gains</h2>
-              </div>
-              <div class="seg seg-compact" id="tax-year" role="group" aria-label="Tax year"></div>
-            </div>
-            <div class="panel-body" id="tax-summary"></div>
-            <div class="tax-actions">
-              <button class="settings-row" id="tax-open-sim" type="button">
-                <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 17h6"/><circle cx="17" cy="7" r="2.5"/><circle cx="13" cy="17" r="2.5"/><path d="M19.5 7H20M15.5 17H20"/></svg>
-                <span><strong>Simulate a sale</strong><small id="tax-open-sim-meta">See the tax before you sell</small></span>
-                <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-              </button>
-              <button class="settings-row" id="tax-open-year" type="button" data-open-year-review="">
-                <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
-                <span><strong>Year overview</strong><small id="tax-open-year-meta">Everything for your tax return, ready to print</small></span>
-                <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-              </button>
-              <button class="settings-row" id="tax-open-calc" type="button">
-                <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 11h1M12 11h1M15 11h.5M8.5 14.5h1M12 14.5h1M15 14.5v3M8.5 17.5h1M12 17.5h1"/></svg>
-                <span><strong>How it's calculated</strong><small>Gains, losses and the exemption</small></span>
-                <svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="panel" id="tax-plan-panel" hidden>
-            <div class="panel-header">
-              <div>
-                <div class="panel-kicker">What if</div>
-                <h2>Planned sales</h2>
-              </div>
-              <button class="btn btn-ghost btn-tiny" id="tax-plan-clear" type="button">Clear</button>
-            </div>
-            <div class="panel-body tax-list-body" id="tax-plan"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <div class="panel-kicker">Realised</div>
-                <h2 id="tax-sales-title">Sales</h2>
-              </div>
-            </div>
-            <div class="panel-body tax-list-body" id="tax-sales"></div>
-          </div>
+          <div id="tax-page"></div>
         </section>
 
         <section class="view" id="view-plan">
@@ -343,7 +307,7 @@
                   <div class="text-size-ends" aria-hidden="true"><span>A</span><span>A</span></div>
                 </div>
               </div>
-              <p class="settings-hint">On this device only. 100% is the size the app starts at.</p>
+              <p class="settings-hint">On this device only. 100% is the size the app starts at on a screen like this.</p>
             </section>
           </div>
           <div class="settings-page" data-settings-page="notify" data-subtitle="Alerts on this phone" data-title="Notifications" hidden>
@@ -542,10 +506,12 @@
         <div class="panel-body">
           <div id="position-hero"></div>
           <div id="lot-chart-block">
-            <div class="chart-legend" id="lot-chart-legend">
-              <span class="legend-item"><i class="legend-swatch value"></i> Value</span>
-              <span class="legend-item"><i class="legend-swatch invested"></i> Cost</span>
-              <span class="legend-item" id="lot-legend-buys"><i class="legend-swatch buy"></i> Purchase</span>
+            <div class="lot-chart-head">
+              <div class="chart-legend" id="lot-chart-legend"></div>
+              <div class="seg seg-compact" id="lot-view-selector" role="group" aria-label="Chart of">
+                <button type="button" data-lot-view="money">My money <b></b></button>
+                <button type="button" data-lot-view="price">Price <b></b></button>
+              </div>
             </div>
             <div class="chart-canvas-wrap lot-chart-wrap" id="lot-chart-wrap">
               <canvas id="lot-canvas"></canvas>
@@ -571,76 +537,15 @@
     <div class="progress-bar"><span id="progress-fill"></span></div>
   </div>
 
-  <div class="overlay tax-overlay" id="tax-sim-overlay">
-    <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="tax-sim-title">
-      <div class="dialog-handle" aria-hidden="true"></div>
-      <div class="settings-head tax-sheet-head">
-        <button class="btn btn-ghost btn-icon" id="tax-sim-back" type="button" aria-label="Back" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
-        </button>
-        <h3 id="tax-sim-title">Simulate a sale</h3>
-        <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="dialog-body">
-        <div class="tax-step" id="tax-step-pick">
-          <div class="settings-kicker">Which position?</div>
-          <div class="settings-group" id="tax-sim-positions"></div>
-          <p class="settings-hint">Priced at the latest known quote. Shares leave oldest first.</p>
-        </div>
-        <div class="tax-step" id="tax-step-amount" hidden>
-          <div class="tax-amount-head">
-            <label class="tax-qty-input">
-              <span class="tax-qty-prefix" id="tax-qty-prefix" hidden>€</span>
-              <input id="tax-sim-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0" aria-label="Amount to sell">
-              <span class="tax-qty-unit" id="tax-qty-unit">shares</span>
-            </label>
-            <div class="seg seg-compact" id="tax-sim-mode" role="group" aria-label="Amount in">
-              <button type="button" data-sim-mode="shares">Shares</button>
-              <button type="button" data-sim-mode="eur">€</button>
-            </div>
-          </div>
-          <div class="tax-slider" id="tax-slider">
-            <div class="tax-slider-track" aria-hidden="true"><span class="tax-slider-fill"></span></div>
-            <span class="tax-slider-mark" id="tax-slider-mark" aria-hidden="true"></span>
-            <input id="tax-sim-range" type="range" min="0" max="1" step="1" value="0" aria-label="Shares to sell">
-          </div>
-          <div class="tax-slider-scale">
-            <span>0</span>
-            <span id="tax-slider-free-label"></span>
-            <span id="tax-slider-max">—</span>
-          </div>
-          <div class="seg tax-quick" id="tax-quick" role="group" aria-label="Quick amounts"></div>
-          <div class="settings-group tax-result" id="tax-sim-result"></div>
-          <p class="settings-hint" id="tax-sim-basis"></p>
-          <button class="btn btn-primary tax-sim-add" id="tax-sim-add" type="button" disabled>Add to plan</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="overlay tax-overlay" id="tax-calc-overlay">
     <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="tax-calc-title">
       <div class="dialog-handle" aria-hidden="true"></div>
       <div class="settings-head">
-        <h3 id="tax-calc-title">How it adds up</h3>
+        <h3 id="tax-calc-title">The rules</h3>
         <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="dialog-body">
-        <div class="settings-group" id="tax-breakdown"></div>
-        <section class="settings-section">
-          <div class="settings-kicker">Other brokers</div>
-          <div class="settings-group">
-            <label class="settings-row settings-row-static">
-              <svg class="settings-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              <span><strong>Realised elsewhere</strong><small>Net result this year, loss as negative</small></span>
-              <span class="tax-adjust-field"><em>€</em><input id="tax-adjust" type="number" inputmode="decimal" step="any" placeholder="0" aria-label="Realised result at other brokers"></span>
-            </label>
-          </div>
-        </section>
-        <section class="settings-section">
-          <div class="settings-kicker">Rules</div>
-          <ul class="tax-rules-list" id="tax-rules-list"></ul>
-        </section>
+        <ul class="tax-rules-list" id="tax-rules-list"></ul>
       </div>
     </div>
   </div>

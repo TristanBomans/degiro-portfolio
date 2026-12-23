@@ -154,9 +154,32 @@ function buyHabit(history, today) {
   const counted = months.filter((m) => m.month < current || m.bought);
   let streak = 0;
   for (let i = counted.length - 1; i >= 0 && counted[i].bought; i--) streak++;
-  return { first: keys[0], months, bought: counted.filter((m) => m.bought).length, of: counted.length, streak };
+  let longest = 0;
+  let run = 0;
+  for (const m of counted) {
+    run = m.bought ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  return { first: keys[0], months, bought: counted.filter((m) => m.bought).length, of: counted.length, streak, longest };
+}
+
+// What `start` euros become with `monthly` added at the end of each month and
+// `growth` percent a year: one value per month, today first. An assumption
+// drawn as a line, not a forecast.
+function projectValue(start, monthly, growth, months) {
+  const rate = (1 + growth / 100) ** (1 / 12);
+  const values = [start];
+  for (let i = 1; i <= months; i++) values.push(values[i - 1] * rate + monthly);
+  return values;
+}
+
+// The first month in which that line reaches `goal`, or null within `maxMonths`.
+function monthsToValue(start, monthly, growth, goal, maxMonths = 600) {
+  const month = projectValue(start, monthly, growth, maxMonths).findIndex((v) => v >= goal);
+  return month < 0 ? null : month;
 }
 
 module.exports = {
   buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit, shiftMonth, median,
+  projectValue, monthsToValue,
 };

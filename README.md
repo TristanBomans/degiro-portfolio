@@ -36,11 +36,23 @@ Scan DEGIRO **transactiebevestiging** emails over IMAP. New fills are previewed 
 
 ## Monthly buy
 
-The **Buy** page reads your usual monthly amount and day from your buys. It shows the habit as one dot per month, and every buy month by month. Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each month the page then says what to buy, in whole shares, to move closer without selling. Putting in more this time, or adding money after the month's buy, works the same: type the amount and the page splits it over the funds furthest from their target. Targets are percentages of the funds you buy, or of everything you own.
+The **Buy** page has your next buy ready: which fund, how many whole shares, on which day, and what it brings. Your usual amount and day are read from your buys; type another amount and the order follows. Beside it runs the count of months in a row. **Where it takes you** sets the way you buy now against a what-if amount: pull the dot at the end of the line and see when you reach each goal.
+
+Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each buy is split over the funds furthest from their target, without selling. Targets are percentages of the funds you buy, or of everything you own.
+
+## Price and day charts
+
+When you bought or sold in a period, the positions and the position sheet show what the price of a fund did next to what your money in it did; the year overview always does. The **Price** chart of a position marks every order, as big as its amount.
+
+**1D** shows how the day went, every five minutes, for everything together and per position: green above the previous close, red under it. Those prices are asked from Yahoo when you look and never stored; they go back about two months. An older day shows the week around it.
+
+## Capital gains tax
+
+The **Tax** page has two sides. **Actual** shows what you owe this year, how far you are from the exemption, and which sales the result came from. **What if** shows every position as blocks, one per purchase: pull the handle over them to sell that many shares, oldest first, and compare the tax with today's. Nothing on it places an order.
 
 ## Year overview
 
-From History or Tax: one calendar year with its result, money added, trades and holdings on 31 December. For the tax return it lists every sale with its FIFO pieces and the lots still open. Both export as CSV, and the overview prints.
+From History or Tax: one calendar year in two sides. **The year** shows its result month by month and fund by fund. **Tax return** says what to do for the return, with every sale in FIFO pieces and the lots still open behind it. Both lists export as CSV, and a print has everything.
 
 ## Notifications
 
@@ -61,7 +73,7 @@ npm test
 
 Tests cover mailbox import and the money logic of the app: returns without deposits, money added per period, position changes and capital gains tax; the monthly buy and notifications; and accounts: claim links, VPN-only accounts, and each login reaching only its own database.
 
-The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `14-year.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
+The browser app has no build step. Its script is written as ordered parts in `src/static/js/` (`01-core.js` … `18-day.js`); the server joins them into `/static/app.js`, and the tests load the same parts.
 
 ## Accounts
 
