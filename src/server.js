@@ -2155,6 +2155,10 @@ app.get('/api/day-movers', async (req, res) => {
   }
 });
 
+app.get('/api/day-movers/status', (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ ai: mayHaveSummary(req) });
+});
+
 app.get('/api/day-movers/summary', async (req, res) => {
   if (!mayHaveSummary(req)) return res.status(403).json({ error: 'Summaries are off for this portfolio' });
   try {

@@ -2854,6 +2854,10 @@ html.dark .dialog {
   grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
 }
 
+#settings-ai {
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+}
+
 .settings-row > span.settings-tile {
   display: grid;
   place-items: center;

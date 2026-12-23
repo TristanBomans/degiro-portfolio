@@ -50,7 +50,7 @@ When you bought or sold in a period, the positions and the position sheet show w
 
 **Why?** beside today's change: every fund with the shares inside it that moved it most, and their headlines. A position has the same for itself. A fund has no news of its own, so the app takes the ten largest shares of each fund from Yahoo and multiplies their move by their weight. That is only part of a fund, and those shares trade at other hours than the fund does, so it does not add up to the day's result.
 
-With `ANTHROPIC_API_KEY` set, Claude Haiku can sum up those headlines in a few sentences. With accounts on, that is off for every account until you switch it on (`accountsCli.js ai <id> on`). It gets the names of the shares, how much they moved in percent and the headlines; no amounts and no names of your funds. A summary is kept for at least an hour, and there are at most 40 a day per account.
+With `ANTHROPIC_API_KEY` set, Claude Haiku can sum up those headlines in a few sentences. With accounts on, that is off for every account until you switch it on (`accountsCli.js ai <id> on`); Settings shows which it is, under Claude analysis. It gets the names of the shares, how much they moved in percent and the headlines; no amounts and no names of your funds. A summary is kept for at least an hour, and there are at most 40 a day per account.
 
 ## Capital gains tax
 

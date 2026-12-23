@@ -101,6 +101,18 @@
     $('settings-value-display').textContent = state.hideAmounts ? `${theme} · Hidden` : theme;
     $('settings-value-notify').textContent = pushState.active ? 'On' : 'Off';
     renderBrokers();
+    loadAnalysisStatus();
+  }
+
+  // Switched on per account by whoever runs the server: shown, not changed here.
+  async function loadAnalysisStatus() {
+    try {
+      const resp = await fetch('/api/day-movers/status');
+      if (!resp.ok) throw new Error(`answered ${resp.status}`);
+      $('settings-value-ai').textContent = (await resp.json()).ai ? 'Enabled' : 'Disabled';
+    } catch (err) {
+      console.error('Failed to load the analysis status', err);
+    }
   }
 
   // ─── Brokers: how each one is linked ─────────────────────────────
