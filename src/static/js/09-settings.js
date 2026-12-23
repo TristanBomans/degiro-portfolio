@@ -109,7 +109,12 @@
     try {
       const resp = await fetch('/api/day-movers/status');
       if (!resp.ok) throw new Error(`answered ${resp.status}`);
-      $('settings-value-ai').textContent = (await resp.json()).ai ? 'Enabled' : 'Disabled';
+      const { ai } = await resp.json();
+      $('settings-value-ai').textContent = ai ? 'Enabled' : 'Disabled';
+      $('analysis-title').textContent = ai ? 'This was enabled for you' : 'Not enabled for you';
+      $('analysis-text').textContent = ai
+        ? 'Tap Why? next to today\u2019s change to read what moved it.'
+        : 'Contact the admin to get access.';
     } catch (err) {
       console.error('Failed to load the analysis status', err);
     }

@@ -2854,8 +2854,8 @@ html.dark .dialog {
   grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
 }
 
-#settings-ai {
-  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+#analysis-row {
+  grid-template-columns: 1.75rem minmax(0, 1fr);
 }
 
 .settings-row > span.settings-tile {
