@@ -368,3 +368,13 @@ test('the price only stands next to your money when an order set them apart', ()
   assert.equal(app.tradedIn(['s-2'], null, '2026-06-30'), false);
   assert.equal(app.tradedIn(['s-1', 's-2'], '2026-01-01', '2026-01-31'), true);
 });
+
+test('a guess for the years ahead: the slowest year, never under the monthly buys', () => {
+  const { app } = loadApp();
+  const pace = (amount, added) => { const p = app.planPace({ expected: amount ? { amount } : null, added }); return [p.value, p.like]; };
+  const years = { years: [{ year: 2024, added: 9040 }, { year: 2025, added: 30000 }], past_year: 20000 };
+  assert.deepEqual(pace(500, years), [9000, 'like 2024']);
+  assert.deepEqual(pace(1000, years), [12000, 'your monthly buys']);
+  assert.deepEqual(pace(500, undefined), [6000, 'your monthly buys']);
+  assert.deepEqual(pace(0, { years: [], past_year: null }), [0, '']);
+});

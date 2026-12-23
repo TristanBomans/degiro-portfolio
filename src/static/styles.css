@@ -5468,7 +5468,7 @@ html.role-viewer :is(#sidebar-scan-btn, #settings-scan-btn, [data-settings-open=
   display: none !important;
 }
 
-html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly], .bp-start) {
+html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-start) {
   display: none !important;
 }
 
@@ -6251,6 +6251,56 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
   margin-left: auto;
 }
 
+/* Your own years to pick from, each with what went in. */
+.future-like {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.future-like[hidden] {
+  display: none;
+}
+
+.future-like > div {
+  display: grid;
+  grid-auto-columns: minmax(5.5rem, 1fr);
+  grid-auto-flow: column;
+  gap: 0.4rem;
+}
+
+.future-like button {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.future-like button:hover {
+  background: var(--accent);
+}
+
+.future-like button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+
+.future-like b {
+  display: block;
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
 .future-chart {
   position: relative;
   height: 17rem;
@@ -6651,6 +6701,22 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
   .buy-side-actions {
     grid-column: 1 / -1;
     margin: 0;
+  }
+
+  .future-like {
+    display: block;
+  }
+
+  .future-like > div {
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(auto-fit, minmax(4.4rem, 1fr));
+    grid-auto-flow: row;
+    margin-top: 0.4rem;
+  }
+
+  .future-like button {
+    padding: 0.35rem;
+    font-size: 0.6875rem;
   }
 
   .future-chart {

@@ -137,8 +137,33 @@
     return (parts.heldValue / parts.base) * 100 < 100 - set - 1.5;
   }
 
-  function planMonthsToGo(parts, targets, amount) {
-    return amount ? planMath.monthsToTarget(parts.buy, targets, amount, { outside: parts.outside }) : null;
+  // `yearly` euros a year, spread over its months.
+  function planMonthsToGo(parts, targets, yearly) {
+    return yearly ? planMath.monthsToTarget(parts.buy, targets, yearly / 12, { outside: parts.outside }) : null;
+  }
+
+  const roundYear = (value) => Math.round(value / 100) * 100;
+
+  // The years to choose from: only the monthly buys, or what really went in,
+  // large buys included.
+  function planYears(plan = state.plan) {
+    const monthly = (plan.expected?.amount || 0) * 12;
+    const { years = [], past_year: past } = plan.added || {};
+    return [
+      monthly ? { name: 'Monthly only', like: 'your monthly buys', value: roundYear(monthly) } : null,
+      ...years.map((y) => ({ name: String(y.year), like: `like ${y.year}`, value: roundYear(y.added), real: true })),
+      past != null ? { name: 'Past year', like: 'like the past year', value: roundYear(past), real: true } : null,
+    ].filter(Boolean);
+  }
+
+  // What to count on: your slowest year, and never less than the monthly buys.
+  function planPace(plan = state.plan) {
+    const years = planYears(plan);
+    const real = years.filter((y) => y.real);
+    const slowest = real.length ? real.reduce((a, b) => (b.value < a.value ? b : a)) : null;
+    const monthly = years.find((y) => !y.real);
+    if (slowest && slowest.value >= (monthly?.value || 0)) return slowest;
+    return monthly || { like: '', value: 0 };
   }
 
   const PLAN_CHEVRON = '<svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
@@ -493,17 +518,17 @@
     const targets = roundedMixWeights(parts);
     const rest = $('mix-rest-value');
     if (rest) rest.textContent = `${Math.max(0, 100 - Object.values(targets).reduce((s, v) => s + v, 0))}%`;
-    el.textContent = mixProjectionText(parts, targets, state.plan?.expected?.amount);
+    el.textContent = mixProjectionText(parts, targets, state.plan ? planPace().value : 0);
   }
 
   // How far a mix is: buys to go, when, and what the funds on hold do
   // meanwhile.
-  function mixProjectionText(parts, targets, amount) {
+  function mixProjectionText(parts, targets, yearly) {
     if (mixNeedsSelling(parts, targets)) return 'These targets leave less for the funds on hold than they already are, so only selling gets you there. Lower a target, or buy a held fund again.';
-    if (!amount) return 'Once the plan knows your monthly amount, it says how long the road is.';
-    const months = planMonthsToGo(parts, targets, amount);
+    if (!yearly) return 'Once the plan knows your monthly amount, it says how long the road is.';
+    const months = planMonthsToGo(parts, targets, yearly);
     if (months === 0) return 'You are on this mix already. Each buy keeps you there.';
-    if (months == null) return `At ${wholeEur(amount)} a month this takes more than 20 years without selling. A smaller step toward it is more practical.`;
+    if (months == null) return `At ${wholeEur(yearly)} a year this takes more than 20 years without selling. A smaller step toward it is more practical.`;
     const plan = state.plan;
     const current = plan.today.slice(0, 7);
     const first = plan.this_month?.state === 'done' ? 1 : 0;
@@ -513,10 +538,10 @@
       const total = parts.buyValue + parts.heldValue;
       const big = parts.held[0];
       const now = (big.value / total) * 100;
-      const then = (big.value / (total + months * amount)) * 100;
+      const then = (big.value / (total + (months * yearly) / 12)) * 100;
       if (now - then >= 1) drift = ` ${positionTitle(big.name)} drifts from ${pct(now)} to about ${pct(then)} of everything on its own.`;
     }
-    return `Reached in about ${months} buy${months === 1 ? '' : 's'}, around ${when}. Nothing gets sold.${drift}`;
+    return `At ${wholeEur(yearly)} a year you reach it in about ${months} month${months === 1 ? '' : 's'}, around ${when}. Nothing gets sold.${drift}`;
   }
 
   function setMixWeight(key, value) {

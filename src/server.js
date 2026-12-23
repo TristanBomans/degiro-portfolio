@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const express = require('express');
 const { appBundle } = require('./appBundle');
-const { detectMonthlyBuy, monthStatus, buyHabit, buyDayIn } = require('./plan');
+const { detectMonthlyBuy, monthStatus, buyHabit, buyDayIn, addedByYear } = require('./plan');
 const notifierLib = require('./notifier');
 const { createPush, validSubscription, validToken } = require('./push');
 
@@ -1314,6 +1314,7 @@ computed('/api/plan', (req) => {
     expected,
     this_month: monthStatus(history, today, expected),
     habit: buyHabit(history, today),
+    added: addedByYear(history, today),
     invested: history.invested?.length ? history.invested[history.invested.length - 1] : 0,
     buy_day: expected?.day ? buyDayIn(month, expected.day) : null,
     next_buy_day: expected?.day ? buyDayIn(shiftMonthKey(month, 1), expected.day) : null,

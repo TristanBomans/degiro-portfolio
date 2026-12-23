@@ -1,6 +1,6 @@
   // ─── The Buy page ─────────────────────────────────────────────────
   // Four panels, each with one job: the next buy, ready to place, and what it
-  // brings; the run of months; where a monthly amount leads, with a dot to
+  // brings; the run of months; where a year of buying leads, with a dot to
   // pull; and the mix the buys work toward. A phone gets the figures and leaves
   // out what explains them (.buy-more in styles.css). The frame is written once and its
   // pieces are filled, so typing or pulling is never cut off by new prices.
@@ -67,8 +67,9 @@
     let order = null;
     if (parts && next.amount > 0) order = planMath.suggestBuys(parts.buy, plan.targets, next.amount, { outside: parts.outside });
     const added = order?.buys.length ? new Map(order.buys.map((b) => [b.key, b.eur])) : null;
-    const months = parts ? planMonthsToGo(parts, plan.targets, next.usual) : null;
-    const rows = parts ? mixRows(all, parts, parts.whole ? 'all' : 'buying', { months, amount: next.usual, added }) : [];
+    const pace = planPace(plan).value;
+    const months = parts ? planMonthsToGo(parts, plan.targets, pace) : null;
+    const rows = parts ? mixRows(all, parts, parts.whole ? 'all' : 'buying', { months, amount: pace / 12, added }) : [];
     return { plan, all, parts, next, order, added, months, rows };
   }
 
@@ -99,7 +100,7 @@
       <div class="panel" id="buy-future">
         <div class="panel-header">
           <div>
-            <div class="panel-kicker">If you keep buying every month</div>
+            <div class="panel-kicker">If you keep buying every year</div>
             <h2>Where it takes you</h2>
           </div>
         </div>
@@ -109,13 +110,14 @@
             <div class="buy-side is-what">
               <div class="buy-side-label"><i></i>What if</div>
               <div class="buy-side-value" id="future-what"></div>
-              <div class="buy-side-sub">${stepperHtml('future-amount', 'What-if amount a month')}<span>a month</span></div>
+              <div class="buy-side-sub">${stepperHtml('future-amount', 'What-if amount a year')}<span class="buy-more">a year</span></div>
             </div>
             <div class="buy-side-actions" id="future-actions"></div>
           </div>
+          <div class="future-like"><span>What if every year is like</span><div id="future-like"></div></div>
           <div class="future-chart" id="future-chart">
             <svg id="future-svg" aria-hidden="true"></svg>
-            <div class="future-dot" id="future-dot" role="slider" tabindex="0" aria-label="What-if amount a month" aria-valuemin="0" aria-valuemax="${FUTURE_MAX}"><span>Pull me</span></div>
+            <div class="future-dot" id="future-dot" role="slider" tabindex="0" aria-label="What-if amount a year" aria-valuemin="0" aria-valuemax="${FUTURE_MAX}"><span>Pull me</span></div>
             <div class="chart-tooltip future-tip" id="future-tip" hidden></div>
           </div>
           <div class="buy-choices">
@@ -206,10 +208,11 @@
   }
 
   function nextNoteHtml(plan, next) {
-    if (next.changed) return `Just this once${next.base ? ` · <button class="plan-link" type="button" data-buy-reset>back to ${wholeEur(next.base)}</button>` : ''}`;
+    if (next.changed) return `Just this once${next.base ? ` · <button class="plan-link" type="button" data-buy-reset>back to ${wholeEur(next.base)}</button>` : ''}${next.amount > 0 && !next.partly ? `<span class="buy-monthly"> · <button class="plan-link" type="button" data-plan-monthly="${Math.round(next.amount)}">every month</button></span>` : ''}`;
     if (!next.base) return 'Type what you want to put in';
     if (next.partly) return 'What is left of your usual amount';
-    return `<span class="buy-more">${plan.monthly_amount ? 'Your monthly amount' : 'What you usually put in'}</span>`;
+    if (plan.monthly_amount) return 'Your monthly amount<span class="buy-monthly"> · <button class="plan-link" type="button" data-plan-monthly="">follow my buys</button></span>';
+    return '<span class="buy-more">What you usually put in</span>';
   }
 
   function nothingNeededText(parts) {
@@ -377,8 +380,9 @@
 
   // ── Where it takes you ──
 
-  const FUTURE_MAX = 10000;
-  const FUTURE_STEP = 25;
+  // Euros a year.
+  const FUTURE_MAX = 120000;
+  const FUTURE_STEP = 500;
   const FUTURE_PAD = { top: 26, right: 26, bottom: 24, left: 46 };
 
   function futureSetting(key, allowed, fallback) {
@@ -391,14 +395,15 @@
     const years = futureSetting('bp-years', [5, 10, 20], 10);
     const growth = futureSetting('bp-growth', [0, 3, 5, 7], 5);
     const start = planPositions().reduce((s, p) => s + p.value, 0);
-    const now = roundAmount(plan.expected?.amount || 0);
+    const pace = planPace(plan);
+    const now = pace.value;
     const what = state.buyWhat ?? now;
     const months = years * 12;
     return {
-      plan, years, growth, months, start, now, what,
+      plan, years, growth, months, start, pace, now, what,
       changed: what !== now,
-      lineNow: planMath.projectValue(start, now, growth, months),
-      lineWhat: planMath.projectValue(start, what, growth, months),
+      lineNow: planMath.projectValue(start, now / 12, growth, months),
+      lineWhat: planMath.projectValue(start, what / 12, growth, months),
       end: planMath.shiftMonth(plan.today.slice(0, 7), months),
     };
   }
@@ -417,15 +422,20 @@
     const endWhat = f.lineWhat[f.months];
     const diff = endWhat - endNow;
     setHtml($('future-now'), `
-      <div class="buy-side-label"><i></i>As now</div>
+      <div class="buy-side-label"><i></i>Safe guess</div>
       <div class="buy-side-value">${farEur(endNow)}</div>
-      <div class="buy-side-sub"><span><b>${wholeEur(f.now)}</b> a month<span class="buy-more">, until ${monthYear(f.end)}</span></span></div>`);
+      <div class="buy-side-sub"><span><b>${wholeEur(f.now)}</b> a year${f.pace.like ? `, ${f.pace.like}` : ''}</span></div>`);
     setHtml($('future-what'), `${farEur(endWhat)}${f.changed ? `<small class="${numberClass(diff)}">${diff < 0 ? '−' : '+'}${farEur(Math.abs(diff))}</small>` : ''}`);
     fillStepper('future-amount', f.what);
-    setHtml($('future-actions'), f.changed
-      ? `<button class="btn btn-ghost btn-tiny" type="button" data-future-reset>Reset</button>
-         ${f.what > 0 ? `<button class="btn btn-outline btn-tiny" type="button" data-plan-monthly="${f.what}">Make ${wholeEur(f.what)} my monthly amount</button>` : ''}`
-      : f.plan.monthly_amount ? '<button class="btn btn-ghost btn-tiny" type="button" data-plan-monthly="">Follow my buys again</button>' : '');
+    // Your own years, as an answer to "how much will it be".
+    const years = planYears(f.plan);
+    const chosen = years.find((y) => y.name === state.buyWhatLike && y.value === f.what) || (f.changed ? years.find((y) => y.value === f.what) : f.pace);
+    setHtml($('future-like'), years.map((y) => `
+      <button type="button" data-future-like="${escapeHtml(y.name)}" aria-pressed="${y === chosen || y.name === chosen?.name}">${y.name}<b>${farEur(y.value)}</b></button>`).join(''));
+    // Back is a tap on the year the guess comes from; without years, a button.
+    const pick = years.length > 1;
+    $('future-like').parentElement.hidden = !pick;
+    setHtml($('future-actions'), f.changed && !pick ? '<button class="btn btn-ghost btn-tiny" type="button" data-future-reset>Reset</button>' : '');
     for (const [id, value] of [['future-years', f.years], ['future-growth', f.growth]]) {
       $(id).querySelectorAll('button').forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.value) === value));
       syncSegIndicator($(id));
@@ -439,8 +449,8 @@
     const current = f.plan.today.slice(0, 7);
     const goals = ROUND_SUMS.filter((v) => v > f.start * 1.01).slice(0, 3).map((sum) => ({
       name: state.hideAmounts ? HIDDEN_EUR : `${wholeEur(sum)} in total`,
-      now: planMath.monthsToValue(f.start, f.now, f.growth, sum),
-      what: planMath.monthsToValue(f.start, f.what, f.growth, sum),
+      now: planMath.monthsToValue(f.start, f.now / 12, f.growth, sum),
+      what: planMath.monthsToValue(f.start, f.what / 12, f.growth, sum),
     }));
     if (hasSavedMix()) {
       const parts = mixParts(planPositions(), planHold(), planMixMode());
@@ -549,7 +559,7 @@
     dot.style.transform = `translate(${l.x(f.months)}px, ${l.y(f.lineWhat[f.months])}px)`;
     dot.classList.toggle('is-used', f.changed);
     dot.setAttribute('aria-valuenow', String(f.what));
-    dot.setAttribute('aria-valuetext', `${wholeEur(f.what)} a month`);
+    dot.setAttribute('aria-valuetext', `${wholeEur(f.what)} a year`);
   }
 
   const futureSize = new ResizeObserver(() => { if (state.plan?.today) drawFuture(); });
@@ -583,7 +593,7 @@
       const y = e.clientY - box.getBoundingClientRect().top - offset;
       const value = Math.max(0, (1 - (y - FUTURE_PAD.top) / l.plotH) * l.max);
       const idle = planMath.projectValue(f.start, 0, f.growth, f.months)[f.months];
-      const perEuro = planMath.projectValue(0, 1, f.growth, f.months)[f.months];
+      const perEuro = planMath.projectValue(0, 1 / 12, f.growth, f.months)[f.months];
       const amount = Math.round((value - idle) / perEuro / FUTURE_STEP) * FUTURE_STEP;
       if (Math.max(0, amount) !== f.what) setFutureAmount(amount);
     });
@@ -614,7 +624,7 @@
       const at = Math.round(l.from + ((left - FUTURE_PAD.left) / l.plotW) * (f.months - l.from));
       tip.hidden = at < 0 || at > f.months;
       if (tip.hidden) return;
-      tip.innerHTML = `<strong>${monthYear(planMath.shiftMonth(f.plan.today.slice(0, 7), at))}</strong><span>As now <b>${farEur(f.lineNow[at])}</b></span>${f.changed ? `<span>What if <b>${farEur(f.lineWhat[at])}</b></span>` : ''}`;
+      tip.innerHTML = `<strong>${monthYear(planMath.shiftMonth(f.plan.today.slice(0, 7), at))}</strong><span>Safe guess <b>${farEur(f.lineNow[at])}</b></span>${f.changed ? `<span>What if <b>${farEur(f.lineWhat[at])}</b></span>` : ''}`;
       tip.style.left = `${Math.min(l.x(at) + 10, l.width - tip.offsetWidth - 4)}px`;
       tip.style.top = `${Math.max(4, l.y(f.lineWhat[at]) - tip.offsetHeight - 12)}px`;
     });
@@ -648,7 +658,7 @@
     if (mixNeedsSelling(parts, plan.targets)) road = 'Needs a sale to get there';
     else if (months === 0) road = 'On target';
     else if (months != null) road = `On target around ${monthYear(planMath.shiftMonth(current, months - (next.done ? 0 : 1)))}`;
-    else road = next.usual ? 'More than 20 years away' : 'What your buys work toward';
+    else road = planPace(plan).value ? 'More than 20 years away' : 'What your buys work toward';
     const names = parts.held.map((p) => escapeHtml(positionTitle(p.name))).join(', ');
     return `
       <div class="panel-header">
@@ -722,9 +732,11 @@
     page.addEventListener('click', (e) => {
       const step = e.target.closest('[data-step]');
       if (step) {
-        const by = Number(step.dataset.step) * 50;
-        const to = (amount) => (by > 0 ? Math.floor(amount / 50) * 50 + by : Math.ceil(amount / 50) * 50 + by);
-        if (step.dataset.stepFor === 'buy-amount') setNextAmount(to(nextBuy(state.plan).amount));
+        const buy = step.dataset.stepFor === 'buy-amount';
+        const size = buy ? 50 : FUTURE_STEP;
+        const by = Number(step.dataset.step) * size;
+        const to = (amount) => (by > 0 ? Math.floor(amount / size) : Math.ceil(amount / size)) * size + by;
+        if (buy) setNextAmount(to(nextBuy(state.plan).amount));
         else setFutureAmount(to(futureModel().what));
         return;
       }
@@ -737,6 +749,13 @@
       if (e.target.closest('[data-future-reset]')) {
         state.buyWhat = null;
         renderFuture();
+        return;
+      }
+      const like = e.target.closest('[data-future-like]');
+      if (like) {
+        const year = planYears().find((y) => y.name === like.dataset.futureLike);
+        state.buyWhatLike = year.name;
+        setFutureAmount(year.value);
         return;
       }
       const monthly = e.target.closest('[data-plan-monthly]');

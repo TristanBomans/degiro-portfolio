@@ -163,6 +163,26 @@ function buyHabit(history, today) {
   return { first: keys[0], months, bought: counted.filter((m) => m.bought).length, of: counted.length, streak, longest };
 }
 
+// What really went in per year, large buys included and sales taken off: the
+// last three whole calendar years, and the twelve months up to today. Only
+// years the history covers from their first day.
+function addedByYear(history, today) {
+  const { dates = [], invested = [] } = history || {};
+  const upTo = (date) => {
+    for (let i = dates.length - 1; i >= 0; i--) if (dates[i] <= date && invested[i] != null) return invested[i];
+    return null;
+  };
+  const added = (after, until) => {
+    const from = upTo(after);
+    return from == null ? null : Math.max(0, Math.round((upTo(until) - from) * 100) / 100);
+  };
+  const current = Number(today.slice(0, 4));
+  const years = [current - 3, current - 2, current - 1]
+    .map((year) => ({ year, added: added(`${year - 1}-12-31`, `${year}-12-31`) }))
+    .filter((y) => y.added != null);
+  return { years, past_year: added(`${current - 1}${today.slice(4)}`, today) };
+}
+
 // What `start` euros become with `monthly` added at the end of each month and
 // `growth` percent a year: one value per month, today first. An assumption
 // drawn as a line, not a forecast.
@@ -181,5 +201,5 @@ function monthsToValue(start, monthly, growth, goal, maxMonths = 600) {
 
 module.exports = {
   buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit, shiftMonth, median,
-  projectValue, monthsToValue,
+  projectValue, monthsToValue, addedByYear,
 };

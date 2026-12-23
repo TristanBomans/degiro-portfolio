@@ -2,7 +2,7 @@
 // what it suggests buying. Shared by the server and the Plan page.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit, projectValue, monthsToValue } = require('../src/plan');
+const { buysByMonth, detectMonthlyBuy, monthStatus, suggestBuys, monthsToTarget, buyDayIn, buyHabit, projectValue, monthsToValue, addedByYear } = require('../src/plan');
 
 // One buy around the 2nd of every month, a sale in March that must not
 // cancel March's buy, a bigger one-off in April.
@@ -129,4 +129,16 @@ test('a monthly amount as a line, and the month it reaches a goal', () => {
   assert.equal(monthsToValue(1000, 100, 0, 1250), 3);
   assert.equal(monthsToValue(1000, 100, 0, 1000), 0);
   assert.equal(monthsToValue(1000, 0, 0, 2000), null);
+});
+
+test('what went in per year: large buys and sales included, whole years only', () => {
+  const history = {
+    dates: ['2023-12-20', '2024-06-01', '2024-12-31', '2025-08-01', '2025-12-30', '2026-03-01', '2026-06-01'],
+    invested: [1000, 1500, 3000, 9000, 8000, 8500, 9500],
+  };
+  assert.deepEqual(addedByYear(history, '2026-06-10'), {
+    years: [{ year: 2024, added: 2000 }, { year: 2025, added: 5000 }],
+    past_year: 6500,
+  });
+  assert.deepEqual(addedByYear({ dates: ['2026-05-01'], invested: [100] }, '2026-06-10'), { years: [], past_year: null });
 });

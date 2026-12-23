@@ -36,7 +36,7 @@ Scan DEGIRO **transactiebevestiging** emails over IMAP. New fills are previewed 
 
 ## Monthly buy
 
-The **Buy** page has your next buy ready: which fund, how many whole shares, on which day, and what it brings. Your usual amount and day are read from your buys; type another amount and the order follows. Beside it runs the count of months in a row. **Where it takes you** sets the way you buy now against a what-if amount: pull the dot at the end of the line and see when you reach each goal.
+The **Buy** page has your next buy ready: which fund, how many whole shares, on which day, and what it brings. Your usual amount and day are read from your buys; type another amount and the order follows. Beside it runs the count of months in a row. **Where it takes you** counts on your slowest year so far, large buys included, and sets a what-if next to it: pick another of your years or pull the dot at the end of the line, and see when you reach each goal.
 
 Set the mix you work toward once: funds you keep buying, and funds on **Hold** that are never bought or sold. Each buy is split over the funds furthest from their target, without selling. Targets are percentages of the funds you buy, or of everything you own.
 
