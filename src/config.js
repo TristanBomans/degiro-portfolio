@@ -13,6 +13,9 @@ const config = {
   // Clerk keys are set, and the app then serves the single DB_PATH database.
   CLERK_PUBLISHABLE_KEY: process.env.CLERK_PUBLISHABLE_KEY || '',
   CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || '',
+  // AI summaries of the day's news. With accounts on, only for the accounts
+  // it is switched on for (accountsCli.js ai).
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
   // Header the reverse proxy sets on requests that came in over the VPN.
   VPN_HEADER: (process.env.DEGIRO_PORTFOLIO_VPN_HEADER || 'x-portfolio-entry').toLowerCase(),
   VPN_HEADER_VALUE: (process.env.DEGIRO_PORTFOLIO_VPN_HEADER_VALUE || 'tailnet').toLowerCase(),

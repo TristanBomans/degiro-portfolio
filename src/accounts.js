@@ -61,6 +61,8 @@ function migrate(db) {
   `);
   const linkColumns = db.prepare('PRAGMA table_info(claim_links)').all().map((c) => c.name);
   if (!linkColumns.includes('role')) db.exec("ALTER TABLE claim_links ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'");
+  const accountColumns = db.prepare('PRAGMA table_info(accounts)').all().map((c) => c.name);
+  if (!accountColumns.includes('ai_summary')) db.exec('ALTER TABLE accounts ADD COLUMN ai_summary INTEGER NOT NULL DEFAULT 0');
   // Owners used to live on the account row; they are members now.
   db.transaction(() => {
     db.prepare(`
@@ -86,6 +88,7 @@ function openAccounts(dir) {
     name: row.name,
     dbFile: resolveFile(row.db_file),
     vpnOnly: Boolean(row.vpn_only),
+    aiSummary: Boolean(row.ai_summary),
   };
   const shapeMember = (row) => row && {
     userId: row.user_id, accountId: row.account_id, role: row.role, label: row.label, addedAt: row.added_at,
@@ -130,6 +133,13 @@ function openAccounts(dir) {
 
   function setVpnOnly(id, vpnOnly) {
     const info = db.prepare('UPDATE accounts SET vpn_only = ? WHERE id = ?').run(vpnOnly ? 1 : 0, id);
+    if (!info.changes) throw new AccountError('not_found', `No account ${id}`, 404);
+    return get(id);
+  }
+
+  // Summaries cost money at the operator's key: off until switched on.
+  function setAiSummary(id, on) {
+    const info = db.prepare('UPDATE accounts SET ai_summary = ? WHERE id = ?').run(on ? 1 : 0, id);
     if (!info.changes) throw new AccountError('not_found', `No account ${id}`, 404);
     return get(id);
   }
@@ -215,7 +225,7 @@ function openAccounts(dir) {
   }
 
   return {
-    get, list, members, owner, forUser, add, setVpnOnly, release, removeMember,
+    get, list, members, owner, forUser, add, setVpnOnly, setAiSummary, release, removeMember,
     createClaimLink, inspectClaim, claim, memberIds, forEachAccountDb,
     close: () => db.close(),
   };

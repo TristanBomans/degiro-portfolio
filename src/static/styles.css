@@ -7842,7 +7842,7 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   .dialog { width: min(100%, clamp(36rem, 32vw, 52rem)); }
   .dialog-scan { width: min(100%, clamp(48rem, 46vw, 80rem)); }
   .dialog-tax { width: min(100%, clamp(44rem, 42vw, 76rem)); }
-  :is(#flows-overlay, #buys-overlay) .dialog { width: min(100%, clamp(38rem, 34vw, 52rem)); }
+  :is(#flows-overlay, #buys-overlay, #movers-overlay) .dialog { width: min(100%, clamp(38rem, 34vw, 52rem)); }
   .dialog-year { width: min(100%, clamp(46rem, 66vw, 116rem)); }
 }
 
@@ -7900,4 +7900,254 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   }
 
   #manual-overlay .dialog > :is(h3, .dialog-actions) { grid-column: 1 / -1; }
+}
+
+/* ─── What moved it ─────────────────────────────────────────────────── */
+/* Beside today's change: small to see, not to hit. */
+.why-btn {
+  position: relative;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.why-btn::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.6rem;
+}
+
+.why-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .why-btn:hover { background: var(--accent); color: var(--foreground); }
+}
+
+.movers-waiting {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+}
+
+.movers-waiting .summary-pending {
+  width: min(100%, 26rem);
+}
+
+.movers-waiting .summary-pending + .summary-pending {
+  width: min(60%, 15rem);
+}
+
+/* The sheet: the reason first, then who did it. */
+#movers-body > .movers-lead {
+  margin: 0 0.15rem 1.35rem;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.mover {
+  padding: 0 0.15rem;
+}
+
+.mover + .mover {
+  margin-top: 1.6rem;
+}
+
+.mover-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mover-head strong {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.mover-head span {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.mover-head small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.mover-head b {
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mover-bar {
+  height: 0.25rem;
+  margin: 0.45rem 0 0.55rem;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.mover-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
+.mover p {
+  margin: 0 0 0.35rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.mover-share + .mover-share {
+  margin-top: 0.4rem;
+}
+
+.mover-again {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.mover-share-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mover-share-head span {
+  margin-right: auto;
+}
+
+.mover-share-head small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.mover-share-head b {
+  min-width: 3.2rem;
+  font-weight: 550;
+  text-align: right;
+}
+
+.mover-share p {
+  margin: 0.1rem 0 0;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+}
+
+.movers-link {
+  display: block;
+  padding: 0.25rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.movers-link small {
+  display: block;
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
+@media (hover: hover) {
+  .movers-link:hover span { color: var(--foreground); text-decoration: underline; text-underline-offset: 0.15em; }
+}
+
+.movers-link:focus-visible {
+  border-radius: 0.25rem;
+  outline: 2px solid var(--ring);
+}
+
+.movers-kicker {
+  margin: 1.75rem 0.15rem 0.35rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+#movers-body > .movers-link {
+  margin: 0 0.15rem;
+}
+
+.movers-note {
+  margin: 1.35rem 0.15rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.movers-refresh.is-busy svg {
+  animation: movers-turn 0.9s linear infinite;
+}
+
+@keyframes movers-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .movers-refresh.is-busy svg { animation: none; }
+}
+
+.mover > p { margin-bottom: 0.5rem; }
+
+.mover-share:has(p) { margin-bottom: 0.65rem; }
+
+.movers-source {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+
+.movers-source:hover { color: var(--foreground); }
+
+/* ─── Desktop: the positions belong in the first view ───────────────── */
+/* Period and date on one line, and a chart as tall as the window allows. */
+@media (min-width: 861px) {
+  #view-portfolio .chart-canvas-wrap { height: clamp(230px, 33vh, 360px); }
+}
+
+@media (min-width: 1100px) {
+  .chart-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.65rem;
+  }
+
+  .chart-foot > .chart-controls-below { flex: 0 1 30rem; margin: 0; }
+  .chart-foot > .date-nav { margin: 0; }
+
+  /* What went in stands beside the value instead of under it. */
+  .portfolio-panel > .panel-body {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 3rem;
+  }
+
+  .portfolio-panel .portfolio-head { position: static; }
+  .portfolio-panel .seg.portfolio-head-mode { top: 1rem; right: 1rem; }
+  .portfolio-panel .chart-shell { display: contents; }
+  .portfolio-panel #graph-legend { grid-area: 1 / 2; align-self: end; margin-right: 6rem; }
+  .portfolio-panel :is(.broker-line, .chart-canvas-wrap, .chart-foot) { grid-column: 1 / -1; }
 }

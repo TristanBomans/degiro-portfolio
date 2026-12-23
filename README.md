@@ -46,6 +46,12 @@ When you bought or sold in a period, the positions and the position sheet show w
 
 **1D** shows how the day went, every five minutes, for everything together and per position: green above the previous close, red under it. Those prices are asked from Yahoo when you look and never stored; they go back about two months. An older day shows the week around it.
 
+## What moved it
+
+**Why?** beside today's change: every fund with the shares inside it that moved it most, and their headlines. A position has the same for itself. A fund has no news of its own, so the app takes the ten largest shares of each fund from Yahoo and multiplies their move by their weight. That is only part of a fund, and those shares trade at other hours than the fund does, so it does not add up to the day's result.
+
+With `ANTHROPIC_API_KEY` set, Claude Haiku can sum up those headlines in a few sentences. With accounts on, that is off for every account until you switch it on (`accountsCli.js ai <id> on`). It gets the names of the shares, how much they moved in percent and the headlines; no amounts and no names of your funds. A summary is kept for at least an hour, and there are at most 40 a day per account.
+
 ## Capital gains tax
 
 The **Tax** page has two sides. **Actual** shows what you owe this year, how far you are from the exemption, and which sales the result came from. **What if** shows every position as blocks, one per purchase: pull the handle over them to sell that many shares, oldest first, and compare the tax with today's. Nothing on it places an order.
@@ -88,6 +94,7 @@ docker exec degiro-portfolio node src/accountsCli.js add <id> --db degiro_portfo
 docker exec degiro-portfolio node src/accountsCli.js link <id>                        # claim link, valid 14 days, single use
 docker exec degiro-portfolio node src/accountsCli.js share <id> [--view]              # give another login access to a portfolio
 docker exec degiro-portfolio node src/accountsCli.js vpn <id> on                      # only over the VPN
+docker exec degiro-portfolio node src/accountsCli.js ai <id> on                       # AI summary of the day's news
 docker exec degiro-portfolio node src/accountsCli.js list
 docker exec degiro-portfolio node src/accountsCli.js prune --dry-run                  # logins without a portfolio
 ```

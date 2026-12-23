@@ -8,7 +8,7 @@
     if (!window.matchMedia('(pointer: coarse)').matches) return;
     document.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') return;
-      const target = event.target.closest('.btn, .mobile-tab, .settings-nav, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .position-sell, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
+      const target = event.target.closest('.btn, .mobile-tab, .settings-nav, .holding-row.is-clickable, .history-row.is-clickable, .history-bar, .position-tax-row.is-clickable, .position-sell, .why-btn, .flows-row, .sold-toggle, [data-lot-id], [data-lot-now], .seg button');
       if (!target || target.matches(':disabled')) return;
       const rect = target.getBoundingClientRect();
       const ripple = document.createElement('span');
@@ -285,6 +285,7 @@
     bindEvents();
     bindTaxEvents();
     bindPlanEvents();
+    bindMoversEvents();
     bindNotifyEvents();
     bindYearReviewEvents();
     bindDialogScrollEdges();

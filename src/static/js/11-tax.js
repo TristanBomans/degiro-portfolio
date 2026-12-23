@@ -640,7 +640,7 @@
     });
   }
 
-  const TAX_OVERLAYS = ['tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
+  const TAX_OVERLAYS = ['tax-calc-overlay', 'tax-sale-overlay', 'flows-overlay', 'movers-overlay', 'year-overlay', 'mix-overlay', 'buys-overlay', 'sync-overlay'];
 
   function bindTaxEvents() {
     const stored = readStored(TAX_SIMS_KEY, []);

@@ -20,6 +20,8 @@ const { createPriceBook } = require('./priceBook');
 const { createClerkKeys } = require('./clerkKeys');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { dayPrices, dayValues } = require('./dayPrices');
+const { dayMovers } = require('./movers');
+const { createSummaries } = require('./newsSummary');
 const { getYahoo, fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { clearDegiroTrades, processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
 const { createSaxoClient } = require('./saxoApi');
@@ -2067,35 +2069,45 @@ function readValuationHistory(db, includeManual) {
 
 computed('/api/portfolio-valuation-history', (req) => computeValuationHistory(includeOtherBrokers(req)));
 
+// What was held at the end of a day, with its price then and the close before
+// it. `wanted` picks positions by key (s-12, m-3).
+function heldOnDay(db, day, { includeManual, wanted = () => true }) {
+  const { globalRates, historicalRates } = loadExchangeRates(db);
+  const stockRate = buildStockRateResolver(allTransactionsOf(db), globalRates, historicalRates);
+  const line = (name, ticker, qty, now, before, rateFor) => ({
+    name, ticker, qty, last: now?.close ?? null, previous: before?.close ?? null, at: now?.date, currency: now?.currency || 'EUR', rate: rateFor(now?.currency || 'EUR'),
+  });
+  const held = db.prepare(`
+    SELECT s.id, s.name, s.yahoo_ticker, SUM(t.quantity) AS qty FROM stocks s JOIN transactions t ON t.stock_id = s.id
+    WHERE t.date < ? GROUP BY s.id HAVING qty > 1e-8
+  `).all(endOfDay(day)).filter((s) => wanted(`s-${s.id}`)).map((s) => line(
+    s.name, s.yahoo_ticker, s.qty, getStockPriceOnDate(db, s.id, day), getStockPrevDayPrice(db, s.id, day), (currency) => stockRate(s.id, currency, day),
+  ));
+  for (const m of includeManual ? getManualHoldings(db) : []) {
+    if ((m.purchase_date || '').slice(0, 10) > day || !wanted(`m-${m.id}`)) continue;
+    held.push(line(
+      m.display_name, m.yahoo_ticker, m.quantity, getManualHoldingPriceOnDate(db, m.id, day), getManualHoldingPrevDayPrice(db, m.id, day),
+      (currency) => getRateOnDate(currency, day, globalRates, historicalRates),
+    ));
+  }
+  return held;
+}
+
+// `keys` as sent (s-12,m-3): only those positions, whatever the broker.
+function heldAsAsked(req, day) {
+  const keys = req.query.keys ? new Set(String(req.query.keys).split(',')) : null;
+  const includeManual = Boolean(keys) || includeOtherBrokers(req);
+  return { keys, includeManual, held: heldOnDay(getDb(), day, { includeManual, wanted: (key) => !keys || keys.has(key) }) };
+}
+
 // One day, every five minutes: the shares held at its end, as if held all
 // day, so a purchase does not show as a jump and only the market moves it.
 // With `keys` (s-12,m-3) only those positions, and the price of one share.
 app.get('/api/day-chart', async (req, res) => {
   const day = String(req.query.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: 'date required' });
-  const keys = req.query.keys ? new Set(String(req.query.keys).split(',')) : null;
-  const wanted = (key) => !keys || keys.has(key);
   try {
-    const db = getDb();
-    const includeManual = Boolean(keys) || includeOtherBrokers(req);
-    const { globalRates, historicalRates } = loadExchangeRates(db);
-    const stockRate = buildStockRateResolver(allTransactionsOf(db), globalRates, historicalRates);
-    const line = (ticker, qty, now, before, rateFor) => ({
-      ticker, qty, last: now?.close ?? null, previous: before?.close ?? null, at: now?.date, currency: now?.currency || 'EUR', rate: rateFor(now?.currency || 'EUR'),
-    });
-    const held = db.prepare(`
-      SELECT s.id, s.yahoo_ticker, SUM(t.quantity) AS qty FROM stocks s JOIN transactions t ON t.stock_id = s.id
-      WHERE t.date < ? GROUP BY s.id HAVING qty > 1e-8
-    `).all(endOfDay(day)).filter((s) => wanted(`s-${s.id}`)).map((s) => line(
-      s.yahoo_ticker, s.qty, getStockPriceOnDate(db, s.id, day), getStockPrevDayPrice(db, s.id, day), (currency) => stockRate(s.id, currency, day),
-    ));
-    for (const m of includeManual ? getManualHoldings(db) : []) {
-      if ((m.purchase_date || '').slice(0, 10) > day || !wanted(`m-${m.id}`)) continue;
-      held.push(line(
-        m.yahoo_ticker, m.quantity, getManualHoldingPriceOnDate(db, m.id, day), getManualHoldingPrevDayPrice(db, m.id, day),
-        (currency) => getRateOnDate(currency, day, globalRates, historicalRates),
-      ));
-    }
+    const { keys, includeManual, held } = heldAsAsked(req, day);
     // A live price is stamped to the second, a daily close with the day only.
     const stamps = held.map((h) => (String(h.at || '').startsWith(`${day}T`) ? Date.parse(h.at) : 0));
     const finalAt = Math.max(0, ...stamps);
@@ -2114,6 +2126,50 @@ app.get('/api/day-chart', async (req, res) => {
   } catch (err) {
     console.error('[DayChart]', err.message);
     res.status(500).json({ error: 'Could not load the day' });
+  }
+});
+
+// ─── What moved today ────────────────────────────────────────────────
+// The shares inside the funds that moved the money most, with their news.
+// `fresh=1` is somebody asking for it again.
+const summaries = createSummaries();
+
+// The summaries are paid for with the operator's key: with accounts on, only
+// where it is switched on (accountsCli.js ai).
+const mayHaveSummary = (req) => Boolean(config.ANTHROPIC_API_KEY) && (!accountsEnabled || Boolean(req.account?.aiSummary));
+
+function moversAsAsked(req, options) {
+  const { held } = heldAsAsked(req, notifierLib.brusselsNow().date);
+  return dayMovers(held.map((h) => ({
+    name: h.name, ticker: h.ticker, value: h.qty * (h.last || 0) * h.rate, before: h.qty * (h.previous || 0) * h.rate,
+  })), options);
+}
+
+app.get('/api/day-movers', async (req, res) => {
+  try {
+    const answer = await moversAsAsked(req, { fresh: req.query.fresh === '1' });
+    res.set('Cache-Control', 'no-store').json({ ...answer, ai: mayHaveSummary(req) });
+  } catch (err) {
+    console.error('[Movers]', err.message);
+    res.status(500).json({ error: 'Could not load what moved' });
+  }
+});
+
+app.get('/api/day-movers/summary', async (req, res) => {
+  if (!mayHaveSummary(req)) return res.status(403).json({ error: 'Summaries are off for this portfolio' });
+  try {
+    const news = await moversAsAsked(req);
+    const summary = await summaries.summary({
+      account: currentDbFile() || 'default',
+      question: `${includeOtherBrokers(req)}|${String(req.query.keys || '')}`,
+      day: notifierLib.brusselsNow().date,
+      news,
+      fresh: req.query.fresh === '1',
+    });
+    res.set('Cache-Control', 'no-store').json({ summary });
+  } catch (err) {
+    console.error('[Summary]', err.status || '', err.message);
+    res.status(502).json({ error: 'Could not write the summary' });
   }
 });
 

@@ -82,7 +82,7 @@
     setHtml($('position-hero'), summaryHtml({
       label: lot ? (lot.sell_date ? 'Purchase, sold for' : 'Purchase, worth now') : (closed ? 'Sold for' : 'Value'),
       value: (lot ? lot.value_eur : holding.value_eur) ?? 0,
-      change: change.eur != null || change.pending ? change : null,
+      change: change.eur != null || change.pending ? { ...change, aside: positionWhyHtml(holding) } : null,
     }) + (compare ? fundCompareHtml(holding, compare) : ''));
     // A phone has no room for the bars: there the chart's two tabs carry the figures.
     $('position-hero').classList.toggle('has-compare', Boolean(compare));

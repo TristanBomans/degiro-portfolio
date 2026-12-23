@@ -200,6 +200,7 @@
           <span${numAttrs('change', change.eur, 'signedEur')}>${formatSignedEur(change.eur)}</span>
           ${change.pct != null ? `<span class="summary-change-pct">${formatPct(change.pct)}</span>` : ''}
           ${change.horizon ? `<span class="summary-horizon">${escapeHtml(change.horizon)}</span>` : ''}
+          ${change.aside || ''}
         </div>`
       : '';
     const items = summarySecondaryHtml(secondary);
@@ -295,6 +296,7 @@
       lotChart.draw();
     }
     if ($('flows-overlay').classList.contains('show')) renderFlows();
+    if ($('movers-overlay').classList.contains('show')) renderMoversSheet();
     if ($('year-overlay').classList.contains('show')) renderYearReview();
     renderLater('history', 'plan', 'tax', 'settings');
     updateCompactHeader();

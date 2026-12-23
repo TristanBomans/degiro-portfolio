@@ -150,24 +150,26 @@
                     <div class="chart-tooltip" id="chart-tooltip" hidden></div>
                   </div>
                 </div>
-                <div class="chart-controls chart-controls-below">
-                  <div class="seg seg-tabs" id="chart-range-selector" role="group" aria-label="Period"></div>
-                  <button class="btn btn-ghost btn-icon chart-scale-btn" id="chart-scale-btn" type="button" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>
-                  </button>
-                </div>
-                <div class="date-nav period-pager">
-                  <button class="btn btn-ghost btn-icon" id="tt-prev" type="button" aria-label="Previous period">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
-                  </button>
-                  <label class="period-label" title="Jump to a date">
-                    <span id="tt-period-label">—</span>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-                    <input type="date" id="tt-date" aria-label="Jump to date">
-                  </label>
-                  <button class="btn btn-ghost btn-icon" id="tt-next" type="button" aria-label="Next period">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-                  </button>
+                <div class="chart-foot">
+                  <div class="chart-controls chart-controls-below">
+                    <div class="seg seg-tabs" id="chart-range-selector" role="group" aria-label="Period"></div>
+                    <button class="btn btn-ghost btn-icon chart-scale-btn" id="chart-scale-btn" type="button" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>
+                    </button>
+                  </div>
+                  <div class="date-nav period-pager">
+                    <button class="btn btn-ghost btn-icon" id="tt-prev" type="button" aria-label="Previous period">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+                    </button>
+                    <label class="period-label" title="Jump to a date">
+                      <span id="tt-period-label">—</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+                      <input type="date" id="tt-date" aria-label="Jump to date">
+                    </label>
+                    <button class="btn btn-ghost btn-icon" id="tt-next" type="button" aria-label="Next period">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -573,6 +575,22 @@
       </div>
       <div class="dialog-body">
         <div id="flows-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay tax-overlay" id="movers-overlay">
+    <div class="dialog dialog-tax" role="dialog" aria-modal="true" aria-labelledby="movers-title">
+      <div class="dialog-handle" aria-hidden="true"></div>
+      <div class="settings-head">
+        <h3 id="movers-title">What moved it</h3>
+        <div class="settings-head-actions">
+          <button class="btn btn-ghost btn-icon movers-refresh" id="movers-refresh" type="button" aria-label="Look again" title="Look again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L3.5 9.5M4 13a8 8 0 0 0 14.3 4l2.2-2.5M3.5 4.5v5h5M20.5 19.5v-5h-5"/></svg></button>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-tax aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+      </div>
+      <div class="dialog-body">
+        <div id="movers-body"></div>
       </div>
     </div>
   </div>

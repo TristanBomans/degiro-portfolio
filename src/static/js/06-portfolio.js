@@ -209,7 +209,7 @@
       label: 'Portfolio value',
       value: moment ? moment.value : value,
       change: moment ? { ...dayMove(moment.value, moment.previous), horizon: `at ${formatClock(moment.time)}` }
-        : period ? { ...period, horizon } : null,
+        : period ? { ...period, horizon, aside: portfolioWhyHtml(win) } : null,
     }));
     // A day shows none of those lines, only its own movement.
     $('graph-legend').classList.toggle('is-day', Boolean(dayChart(win)));
@@ -220,6 +220,7 @@
       { kind: 'open', label: 'Open', value: openCost, eur: openPnl, pct: openPct },
     ], showsFlows() ? periodFlows(idx, win) : null));
     setCompactHeader('portfolio', value, period ? { ...period, horizon } : null);
+    if (portfolioWhyHtml(win)) queueMicrotask(() => loadMovers(portfolioMoversQuery()));
   }
 
   // ─── Money in ─────────────────────────────────────────────────────
