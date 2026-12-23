@@ -6963,6 +6963,14 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
   margin-left: auto;
 }
 
+/* The button stays beside the title; what explains it goes under both. */
+@media (max-width: 860px) {
+  .year-part h4 small {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
 .year-months {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -7225,6 +7233,7 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan [data-plan-monthly],
 .year-proof-total strong {
   font-size: 0.9375rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .year-table {
