@@ -1,9 +1,11 @@
-// What moved the day: the shares inside the funds. A fund has no news of its
-// own, but Yahoo says which ten shares weigh the most in it. Their move times
-// their weight, over every fund together, is what each did to the money; the
-// news is then about those shares. Nothing here belongs to one account, so
-// what Yahoo answers is kept in memory for everyone.
+// Why the day went as it did, in figures first. A fund quoted in euro moves
+// with its shares and with the currencies those trade in; measured over the
+// same hours, from its close the day before to its last price, the two come
+// apart. Around that: the shares inside that moved most over those hours, the
+// markets, and the news. Nothing here belongs to one account, so what Yahoo
+// answers is kept in memory for everyone.
 const { getYahoo } = require('./priceFetcher');
+const { exposureOf } = require('./exposure');
 
 const HOUR_MS = 60 * 60 * 1000;
 const HOLDINGS_MS = 24 * HOUR_MS;
@@ -15,10 +17,14 @@ const FRESH_MS = 30 * 1000;
 const NEWS_AGE_MS = 48 * HOUR_MS;
 // A quote from before a long weekend still counts, an abandoned one does not.
 const QUOTE_AGE_MS = 5 * 24 * HOUR_MS;
-const MAX_MOVERS = 5;
-const MOVERS_PER_FUND = 3;
+const MAX_MOVERS = 8;
+const CHART_DAYS = 9;
 const MAX_KEPT = 500;
 const RAW = { validateResult: false };
+// How the markets went over the same hours, for whoever explains it.
+const BACKGROUND = [
+  ['S&P 500 futures', 'ES=F'], ['Nasdaq futures', 'NQ=F'], ['European shares (Stoxx 600)', '^STOXX'], ['Nikkei', '^N225'], ['Brent oil', 'BZ=F'], ['Gold', 'GC=F'],
+];
 // Each search finds that market's own report. Asked only for the markets the
 // shares on show trade in.
 const MARKETS = [
@@ -105,10 +111,12 @@ function sumMovers(positions, holdings, quotes, limit = MAX_MOVERS) {
       const label = companyName(share.name) || share.symbol;
       const id = label.toLowerCase();
       const company = companies.get(id) || {
-        name: label, symbol: share.symbol, price: quote.price ?? null, currency: quote.currency ?? null, at: quote.at, eur: 0, held: 0,
+        name: label, symbol: quote.symbol || share.symbol, price: quote.price ?? null, currency: quote.currency ?? null, at: quote.at, eur: 0, held: 0, main: null,
       };
       company.eur += held * (quote.pct / (100 + quote.pct));
       company.held += held;
+      // The fund it counts most in: its hours are the ones to measure over.
+      if (!company.main || held > company.main.held) company.main = { ticker, held, weight: share.weight };
       companies.set(id, company);
     }
   }
@@ -116,8 +124,8 @@ function sumMovers(positions, holdings, quotes, limit = MAX_MOVERS) {
     .filter((c) => Math.abs(c.eur) >= 0.05)
     .sort((a, b) => Math.abs(b.eur) - Math.abs(a.eur))
     .slice(0, limit)
-    .map(({ held, eur, ...c }) => ({
-      ...c, eur: Math.round(eur * 100) / 100, pct: Math.round((eur / (held - eur)) * 10000) / 100,
+    .map(({ held, eur, main, ...c }) => ({
+      ...c, fund: main.ticker, weight: main.weight, eur: Math.round(eur * 100) / 100, pct: Math.round((eur / (held - eur)) * 10000) / 100,
     }));
   return { movers, covered: total > 0 ? Math.round((covered / total) * 100) : 0 };
 }
@@ -126,9 +134,9 @@ function sumMovers(positions, holdings, quotes, limit = MAX_MOVERS) {
 // positions: [{ ticker, name, value, before }], both in euro.
 function byTicker(positions) {
   const funds = new Map();
-  for (const { ticker, name, value, before } of positions) {
+  for (const { ticker, name, value, before, currency, at } of positions) {
     if (!ticker || !(value > 0)) continue;
-    const fund = funds.get(ticker) || { ticker, name, value: 0, before: 0 };
+    const fund = funds.get(ticker) || { ticker, name, value: 0, before: 0, currency, at };
     fund.value += value;
     fund.before += before > 0 ? before : value;
     funds.set(ticker, fund);
@@ -198,7 +206,7 @@ async function shareQuotes(symbols, maxAge) {
     const quotes = await yahoo.quote(wanted, {}, RAW);
     const recent = new Map(quotes
       .filter((q) => q.regularMarketChangePercent != null && Date.now() - new Date(q.regularMarketTime).getTime() < QUOTE_AGE_MS)
-      .map((q) => [q.symbol, { ...inPounds(q.regularMarketPrice, q.currency), pct: q.regularMarketChangePercent, at: new Date(q.regularMarketTime).toISOString() }]));
+      .map((q) => [q.symbol, { symbol: q.symbol, ...inPounds(q.regularMarketPrice, q.currency), pct: q.regularMarketChangePercent, at: new Date(q.regularMarketTime).toISOString() }]));
     return Object.fromEntries(symbols.map((s) => [s, seoul(s).map((name) => recent.get(name)).find(Boolean)]).filter(([, q]) => q));
   }) || {};
 }
@@ -210,38 +218,155 @@ const searchNews = (query, maxAge) => keep(`news|${query}`, maxAge, async () => 
   return { articles: answer.news || [], symbols: (answer.quotes || []).map((q) => q.symbol).filter(Boolean) };
 });
 
-// Each fund with its own day and the shares that did it. A share in several
-// funds is one share, with its news once.
-async function dayMovers(positions, { fresh = false } = {}) {
-  const funds = byTicker(positions);
-  const tickers = funds.map((f) => f.ticker);
-  const holdings = Object.fromEntries(await Promise.all(tickers.map(async (t) => [t, await fundHoldings(t)])));
-  const symbols = tickers.flatMap((t) => (holdings[t]?.length ? holdings[t].map((h) => h.symbol) : holdings[t] ? [t] : []));
-  const quotes = await shareQuotes(symbols, fresh ? FRESH_MS : QUOTES_MS);
-  const all = sumMovers(funds, holdings, quotes, Infinity);
-  const perFund = funds.length > 1 ? MOVERS_PER_FUND : MAX_MOVERS;
-  const shown = funds.map((f) => ({
-    name: f.name, eur: f.eur, pct: f.pct,
-    movers: sumMovers([f], holdings, quotes, perFund).movers.map((m) => all.movers.find((a) => a.name === m.name)?.symbol).filter(Boolean),
-  }));
-  const wanted = new Set(shown.flatMap((f) => f.movers));
-  const movers = all.movers.filter((m) => wanted.has(m.symbol));
-  const newsAge = fresh ? FRESH_MS : NEWS_MS;
-  const regions = new Set(movers.map((m) => regionOf(m.symbol)));
-  const reports = MARKETS.filter((m) => regions.has(m.region));
-  const [markets, found] = await Promise.all([
-    Promise.all(reports.map((m) => searchNews(m.query, newsAge))),
-    Promise.all(movers.map((m) => searchNews(m.name, newsAge))),
-  ]);
+// Every five minutes over the last days: [[time, price]], oldest first.
+const chartOf = (symbol, maxAge, { extended = true } = {}) => keep(`chart|${symbol}|${extended}`, maxAge, async () => {
+  const yahoo = await getYahoo();
+  const answer = await yahoo.chart(symbol, {
+    period1: new Date(Date.now() - CHART_DAYS * 24 * HOUR_MS), interval: '5m', includePrePost: extended,
+  }, RAW);
+  const points = (answer?.quotes || []).filter((q) => q.close > 0).map((q) => [new Date(q.date).getTime(), q.close]);
+  return points.length ? { points, offset: (answer.meta?.gmtoffset || 0) * 1000 } : null;
+});
+
+// ─── Taking a move apart ─────────────────────────────────────────────
+// The last price at or before a moment.
+function priceAt(points, time) {
+  let price = null;
+  for (const [t, p] of points || []) {
+    if (t > time) break;
+    price = p;
+  }
+  return price;
+}
+
+// In percent; null when either end is missing.
+function moveOver(points, { from, to }) {
+  const [a, b] = [priceAt(points, from), priceAt(points, to)];
+  return a && b ? (b / a - 1) * 100 : null;
+}
+
+// The hours a day's move is about: from the last trade the day before to the
+// price it stands at. `at` is a day, or a moment when the price is live.
+function hoursOf(chart, at) {
+  const day = String(at || '').slice(0, 10);
+  const dayOf = (t) => new Date(t + chart.offset).toISOString().slice(0, 10);
+  const from = chart.points.filter(([t]) => dayOf(t) < day).pop()?.[0];
+  const last = chart.points.filter(([t]) => dayOf(t) === day).pop()?.[0];
+  if (!from || !last) return null;
+  const live = String(at).includes('T') ? Date.parse(at) : NaN;
+  return { from, to: live > from && live < last ? live : last };
+}
+
+// How much of it the currencies did, in percent. `rates` are charts of what a
+// euro costs, and the fund itself can be quoted in something else.
+function currencyMove(weights, quoted, rates, hours) {
+  const perEuro = (c) => (c === 'EUR' ? 0 : moveOver(rates[c], hours));
+  const base = perEuro(quoted);
+  if (base == null) return null;
+  const moves = {};
+  for (const [currency, weight] of Object.entries(weights)) {
+    const move = perEuro(currency);
+    // A rate that is missing leaves the split wrong only when it weighs.
+    if (move == null) { if (weight >= 0.1) return null; continue; }
+    moves[currency] = weight * (((1 + base / 100) / (1 + move / 100)) - 1) * 100;
+  }
+  return moves;
+}
+
+const round = (n) => Math.round(n * 100) / 100;
+
+// The dollar by itself, the other currencies together, the rest is what the
+// shares did.
+function splitMove(fund, moves) {
+  if (!moves) return null;
+  const { USD: dollar = 0, ...rest } = moves;
+  const other = Object.values(rest).reduce((sum, m) => sum + m, 0);
+  const part = (pct) => ({ pct: round(pct), eur: round((fund.before * pct) / 100) });
+  return { dollar: part(dollar), other: part(other), shares: part((fund.eur / fund.before) * 100 - dollar - other) };
+}
+
+// Over all of it. A fund that cannot be split counts with the shares.
+function sumCauses(funds) {
+  const before = funds.reduce((sum, f) => sum + f.before, 0);
+  const of = (pick) => {
+    const eur = funds.reduce((sum, f) => sum + pick(f), 0);
+    return { eur: round(eur), pct: before > 0 ? round((eur / before) * 100) : 0 };
+  };
+  const split = funds.some((f) => f.split);
   return {
-    covered: all.covered,
-    funds: shown,
-    movers: movers.map((m, i) => ({
-      ...m, news: pickNews(found[i]?.articles, { name: m.name, pct: m.pct, symbols: [m.symbol, ...(found[i]?.symbols || []).slice(0, 2)] }),
-    })),
-    market: reports.flatMap(({ region, name }, i) => pickNews(markets[i]?.articles, { name, limit: 3 }).map((a) => ({ region, ...a }))),
+    total: of((f) => f.eur),
+    causes: split ? {
+      shares: of((f) => (f.split ? f.split.shares.eur : f.eur)), dollar: of((f) => f.split?.dollar.eur || 0), other: of((f) => f.split?.other.eur || 0),
+    } : null,
+  };
+}
+
+// ─── The day ─────────────────────────────────────────────────────────
+async function measured(positions, maxAge) {
+  const funds = byTicker(positions).map((f) => ({ ...f, quoted: f.currency === 'GBp' ? 'GBP' : f.currency || 'EUR' }));
+  const [holdings, charts] = await Promise.all([
+    Promise.all(funds.map((f) => fundHoldings(f.ticker))), Promise.all(funds.map((f) => chartOf(f.ticker, maxAge, { extended: false }))),
+  ]);
+  const known = funds.map((f, i) => ({
+    ...f, holdings: holdings[i], exposure: exposureOf(f.name, holdings[i], f.quoted), hours: charts[i] ? hoursOf(charts[i], f.at) : null,
+  }));
+  const currencies = [...new Set(known.filter((f) => f.exposure && f.hours).flatMap((f) => [f.quoted, ...Object.keys(f.exposure.weights)]))].filter((c) => c !== 'EUR');
+  const rates = Object.fromEntries(await Promise.all(currencies.map(async (c) => [c, (await chartOf(`EUR${c}=X`, maxAge))?.points])));
+  return known.map((f) => ({
+    ...f, split: f.exposure && f.hours ? splitMove(f, currencyMove(f.exposure.weights, f.quoted, rates, f.hours)) : null,
+  }));
+}
+
+// What the sheet shows: the total, what it came from, and each fund.
+async function dayMovers(positions, { fresh = false } = {}) {
+  const funds = await measured(positions, fresh ? FRESH_MS : QUOTES_MS);
+  return {
+    ...sumCauses(funds),
+    funds: funds.map((f) => ({ name: f.name, eur: f.eur, pct: f.pct, part: f.exposure?.part || 'Shares', split: f.split })),
     at: new Date().toISOString(),
   };
 }
 
-module.exports = { dayMovers, sumMovers, byTicker, regionOf, inPounds, pickNews, companyName };
+// What it takes to explain it: the same figures, the shares and the markets
+// over the same hours, and the news.
+async function dayBackground(positions, { fresh = false } = {}) {
+  const maxAge = fresh ? FRESH_MS : QUOTES_MS;
+  const newsAge = fresh ? FRESH_MS : NEWS_MS;
+  const funds = await measured(positions, maxAge);
+  const holdings = Object.fromEntries(funds.map((f) => [f.ticker, f.holdings]));
+  const symbols = funds.flatMap((f) => (f.holdings?.length ? f.holdings.map((h) => h.symbol) : f.holdings ? [f.ticker] : []));
+  const { movers } = sumMovers(funds, holdings, await shareQuotes(symbols, maxAge));
+  const hours = [...funds].sort((a, b) => b.value - a.value).find((f) => f.hours)?.hours || null;
+  const { total, causes } = sumCauses(funds);
+  const regions = new Set(movers.map((m) => regionOf(m.symbol)));
+  const searches = [
+    ...MARKETS.filter((m) => regions.has(m.region)).map((m) => ({ query: m.query, about: { name: m.name } })),
+    { query: 'Treasury yields Fed', about: {} },
+    ...(Math.abs(causes?.dollar.pct || 0) >= 0.05 ? [{ query: 'dollar euro', about: { name: 'dollar' } }] : []),
+  ];
+  const [shareCharts, marketCharts, reports, found] = await Promise.all([
+    Promise.all(movers.map((m) => chartOf(m.symbol, maxAge))),
+    Promise.all(BACKGROUND.map(([, symbol]) => chartOf(symbol, maxAge))),
+    Promise.all(searches.map((s) => searchNews(s.query, newsAge))),
+    Promise.all(movers.map((m) => searchNews(m.name, newsAge))),
+  ]);
+  const shares = movers.map((m, i) => {
+    const over = funds.find((f) => f.ticker === m.fund)?.hours;
+    return { name: m.name, fund: funds.findIndex((f) => f.ticker === m.fund), weight: m.weight, move: shareCharts[i] && over ? moveOver(shareCharts[i].points, over) : null, session: m.pct, traded: m.at };
+  });
+  const seen = new Set();
+  return {
+    total, causes, hours,
+    funds: funds.map((f) => ({ kind: f.exposure?.kind === 'share' ? companyName(f.name) : f.exposure?.kind || 'a fund', eur: f.eur, pct: f.pct, split: f.split, share: total.eur ? f.eur / total.eur : 0 })),
+    shares,
+    markets: BACKGROUND.map(([name], i) => ({ name, move: marketCharts[i] && hours ? moveOver(marketCharts[i].points, hours) : null })).filter((m) => m.move != null),
+    news: [
+      ...searches.flatMap((s, i) => pickNews(reports[i]?.articles, { ...s.about, limit: 5 })),
+      ...movers.flatMap((m, i) => pickNews(found[i]?.articles, { name: m.name, pct: shares[i].move ?? m.pct, symbols: [m.symbol, ...(found[i]?.symbols || []).slice(0, 2)], limit: 3 })),
+    ].filter((a) => !seen.has(a.title) && seen.add(a.title)),
+  };
+}
+
+module.exports = {
+  dayMovers, dayBackground, sumMovers, sumCauses, splitMove, currencyMove, moveOver, hoursOf, byTicker, regionOf, inPounds, pickNews, companyName,
+};

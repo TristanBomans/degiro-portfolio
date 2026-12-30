@@ -1,7 +1,7 @@
   // ─── What moved it ───────────────────────────────────────────────────
-  // "Why?" beside today's change: every fund with the shares inside it that
-  // moved it, and their news (src/movers.js). Where it is switched on, with a
-  // summary of that news (src/newsSummary.js). A position has its own.
+  // "Why?" beside today's change: how much the shares did and how much the
+  // dollar, over everything and per fund (src/movers.js). Where it is switched
+  // on, with the explanation above it (src/newsSummary.js). A position has its own.
   const MOVERS_KEEP_MS = 5 * 60 * 1000;
   const MOVERS_RETRY_MS = 60 * 1000;
   const movers = new Map();
@@ -36,10 +36,10 @@
     return undefined;
   }
 
-  // Asked after the movers; without an answer the movers speak for themselves.
+  // Asked after the figures; without an answer they speak for themselves.
   async function askSummary(query, { fresh = false } = {}) {
     const entry = moversEntry(query);
-    if (!entry.data?.ai || !entry.data.movers.length || entry.writing) return;
+    if (!entry.data?.ai || !entry.data.funds.length || entry.writing) return;
     if (!fresh && entry.summaryFor === entry.at) return;
     entry.summaryFor = entry.at;
     entry.writing = (async () => {
@@ -72,7 +72,7 @@
 
   // ── The way in ──
 
-  const whyHtml = (query, title = '') => `<button class="why-btn" type="button" data-movers="${escapeHtml(query)}" data-movers-title="${escapeHtml(title)}">Why?</button>`;
+  const whyHtml = (query, title = '') => `<button class="why-btn" type="button" data-movers="${escapeHtml(query)}" data-movers-title="${escapeHtml(title)}">Why<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`;
 
   // Only today has news. A day further back has none that is still to be found.
   function portfolioWhyHtml(win) {
@@ -93,70 +93,35 @@
     loadMovers(query);
   }
 
-  // A share in Asia closed this morning, one in New York yesterday evening.
-  function moverDay(at) {
-    const day = (time) => new Date(time).toDateString();
-    return !at || day(at) === day(Date.now()) ? '' : new Date(at).toLocaleDateString('en-GB', { weekday: 'long' });
-  }
-
-  function newsAge(at) {
-    const minutes = Math.max(1, Math.round((Date.now() - new Date(at).getTime()) / 60000));
-    if (minutes < 60) return `${minutes} min ago`;
-    const hours = Math.round(minutes / 60);
-    return hours < 24 ? `${hours} h ago` : 'yesterday';
-  }
-
-  function newsLinkHtml(article) {
-    return `<a class="movers-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">
-      <span>${escapeHtml(article.title)}</span><small>${escapeHtml(article.publisher)} · ${newsAge(article.at)}</small></a>`;
-  }
-
-  // A reason and where it comes from: the headline would say the same again.
-  const reasonHtml = ({ text, article }) => `<p>${escapeHtml(text)} <a class="movers-source" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(article.title)}">${escapeHtml(article.publisher)}</a></p>`;
-
   const moveEur = (eur) => (state.hideAmounts ? HIDDEN_EUR : `${eur > 0 ? '+' : eur < 0 ? '-' : ''}${wholeEur(eur)}`);
 
   const moveBar = (eur, most) => `<div class="mover-bar ${numberClass(eur)}"><i style="width:${Math.max(1, (Math.abs(eur) / most) * 100).toFixed(1)}%"></i></div>`;
 
-  function moverNewsHtml(mover, reason, links) {
-    return reason ? reasonHtml(reason) : mover.news.slice(0, links).map(newsLinkHtml).join('');
+  const CAUSES = [['shares', 'Shares'], ['dollar', 'Dollar'], ['other', 'Other currencies']];
+  // Too small to see is left out, the shares always stay.
+  const causesOf = (split, part) => CAUSES.filter(([key]) => key === 'shares' || Math.abs(split[key].pct) >= 0.05)
+    .map(([key, name]) => ({ key, name: key === 'shares' && part ? part : name, ...split[key] }));
+  const hasCurrency = (split) => Boolean(split) && causesOf(split).length > 1;
+
+  function causesHtml(causes, part) {
+    const rows = causesOf(causes, part).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+    const most = Math.max(...rows.map((r) => Math.abs(r.eur)), 0.01);
+    return `<h4 class="movers-kicker">Where it came from</h4>${rows.map((r) => `
+      <div class="mover">
+        <div class="mover-head"><strong>${r.name}</strong><span class="${numberClass(r.pct)}">${formatMove(r.pct)}</span><b>${moveEur(r.eur)}</b></div>
+        ${moveBar(r.eur, most)}
+      </div>`).join('')}`;
   }
 
-  const moverFigures = (mover) => {
-    const day = moverDay(mover.at);
-    return `${mover.price != null ? `<small>${formatPrice(mover.price, mover.currency)}</small>` : ''}${day ? `<small>${day}</small>` : ''}`;
-  };
-
-  // One fund: its own day, then the shares in it. Told once, a share's news
-  // is not told again in the next fund; a fund with nothing new only names them.
-  function fundMoversHtml(fund, data, most, { summary, quiet, told, why }) {
-    const shares = fund.movers.map((symbol) => data.movers.find((m) => m.symbol === symbol)).filter(Boolean);
-    const again = shares.length > 0 && shares.every((m) => told.has(m.symbol));
-    return `
-      <section class="mover">
-        <div class="mover-head"><strong>${escapeHtml(positionTitle(fund.name))}</strong><span class="${numberClass(fund.pct)}">${formatMove(fund.pct)}</span><b>${moveEur(fund.eur)}</b></div>
-        ${moveBar(fund.eur, most)}
-        ${why ? reasonHtml(why) : ''}
-        ${again ? `<div class="mover-again">${shares.map((m) => escapeHtml(m.name)).join(', ')}</div>` : shares.map((m) => {
-    const first = !told.has(m.symbol);
-    told.add(m.symbol);
-    return `<div class="mover-share">
-            <div class="mover-share-head"><span>${escapeHtml(m.name)}</span>${moverFigures(m)}<b class="${numberClass(m.pct)}">${formatMove(m.pct)}</b></div>
-            ${first ? moverNewsHtml(m, summary?.reasons?.[m.symbol], quiet ? 0 : 1) : ''}
-          </div>`;
-  }).join('')}
-      </section>`;
+  function fundsHtml(funds) {
+    return `<h4 class="movers-kicker">Your funds</h4><div class="mover-funds">${funds.map((f) => `
+      <div class="mover-fund">
+        <div class="mover-head"><strong>${escapeHtml(positionTitle(f.name))}</strong><span class="${numberClass(f.pct)}">${formatMove(f.pct)}</span><b>${moveEur(f.eur)}</b></div>
+        ${hasCurrency(f.split) ? `<small>${causesOf(f.split, f.part).map((c) => `${c.name} ${formatMove(c.pct)}`).join(' · ')}</small>` : ''}
+      </div>`).join('')}</div>`;
   }
 
-  // One position: its shares, each by what it did to the money in it.
-  function shareMoversHtml(mover, most, { summary, quiet }) {
-    return `
-      <section class="mover">
-        <div class="mover-head"><strong>${escapeHtml(mover.name)}</strong><span class="${numberClass(mover.pct)}">${formatMove(mover.pct)}</span>${moverFigures(mover)}<b>${moveEur(mover.eur)}</b></div>
-        ${moveBar(mover.eur, most)}
-        ${moverNewsHtml(mover, summary?.reasons?.[mover.symbol], quiet ? 0 : 2)}
-      </section>`;
-  }
+  const sourcesHtml = (sources) => (sources.length ? `<p class="movers-sources">${sources.map((a) => `<a class="movers-source" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(a.title)}">${escapeHtml(a.publisher)}</a>`).join('')}</p>` : '');
 
   function renderMoversSheet() {
     const { query, title } = openMovers;
@@ -172,27 +137,14 @@
       return;
     }
     const summary = data.ai ? entry.summary : null;
-    // The headlines wait for the summary: it brings the ones that matter.
-    const writing = data.ai && !summary && Boolean(entry.writing);
-    const quiet = Boolean(summary) || writing;
-    const top = summary ? `<p class="movers-lead">${escapeHtml(summary.summary)}</p>`
-      : writing ? '<div class="movers-lead movers-waiting" aria-label="Loading"><i class="summary-pending"></i><i class="summary-pending"></i></div>' : '';
-    const list = title ? data.movers : data.funds;
-    const most = Math.max(...list.map((m) => Math.abs(m.eur)), 1);
-    const told = new Set();
-    // Two funds on one market share its report: said at the first.
-    const fundWhy = (i) => {
-      const why = summary?.funds?.[i];
-      if (!why || told.has(why.article.url)) return null;
-      told.add(why.article.url);
-      return why;
-    };
-    const markets = title || quiet ? [] : data.market.filter((a, i, all) => all.findIndex((b) => b.region === a.region) === i);
+    const top = summary ? `<div class="movers-lead"><h4>${escapeHtml(summary.headline)}</h4><p>${escapeHtml(summary.text)}</p>${sourcesHtml(summary.sources)}</div>`
+      : data.ai && entry.writing ? '<div class="movers-lead movers-waiting" aria-label="Loading"><i class="summary-pending"></i><i class="summary-pending"></i></div>' : '';
+    const [only] = data.funds.length === 1 ? data.funds : [];
     setHtml($('movers-body'), `
       ${top}
-      ${list.map((m, i) => (title ? shareMoversHtml(m, most, { summary, quiet }) : fundMoversHtml(m, data, most, { summary, quiet, told, why: fundWhy(i) }))).join('')}
-      ${markets.length ? `<h4 class="movers-kicker">The markets</h4>${markets.map(newsLinkHtml).join('')}` : ''}
-      <p class="movers-note">Updated ${formatClock(data.at)}. From the ten largest shares in ${title ? 'it' : 'each fund'}, together ${data.covered}% of ${title ? 'its value' : 'your money'}.${summary ? ' Summary and reasons are written by AI from the headlines.' : ''}</p>`);
+      ${data.causes ? causesHtml(data.causes, only?.part) : ''}
+      ${only ? '' : fundsHtml(data.funds)}
+      <p class="movers-note">Updated ${formatClock(data.at)}.${hasCurrency(data.causes) ? ' The currency part is an estimate.' : ''}${summary ? ' Explained by Claude.' : ''}</p>`);
   }
 
   function bindMoversEvents() {

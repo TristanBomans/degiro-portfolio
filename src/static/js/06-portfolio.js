@@ -284,7 +284,7 @@
     lineItems.push(`<button class="legend-stat legend-stat-flow" type="button"${has ? ' data-open-flows' : ' disabled'}>
         <span class="summary-item-label"><i class="legend-swatch added"></i>${net < 0 ? 'Taken out' : 'Added'}</span>
         <span class="legend-stat-value">${has ? formatEurHtml(Math.abs(net)) : '€0'}</span>
-        <span class="legend-stat-sub">${has ? `${days} ${days === 1 ? 'day' : 'days'}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>` : 'nothing'}</span>
+        <span class="legend-stat-sub">${has ? `<span class="legend-stat-days">${days} ${days === 1 ? 'day' : 'days'}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>` : 'nothing'}</span>
       </button>`);
     return `<div class="legend-stats">${lineItems.join('')}</div>`;
   }

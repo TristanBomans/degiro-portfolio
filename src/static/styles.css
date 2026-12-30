@@ -7907,18 +7907,26 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 }
 
 /* ─── What moved it ─────────────────────────────────────────────────── */
-/* Beside today's change: small to see, not to hit. */
+/* Beside today's change: a word to tap, small to see but not to hit. */
 .why-btn {
   position: relative;
-  padding: 0.05rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin-left: 0.15rem;
+  padding: 0;
+  border: 0;
   background: none;
-  color: var(--muted-foreground);
+  color: var(--foreground);
   font: inherit;
-  font-size: 0.75rem;
   font-weight: 550;
   cursor: pointer;
+}
+
+.why-btn svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--muted-foreground);
 }
 
 .why-btn::after {
@@ -7933,7 +7941,7 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 }
 
 @media (hover: hover) {
-  .why-btn:hover { background: var(--accent); color: var(--foreground); }
+  .why-btn:hover svg { color: var(--foreground); }
 }
 
 .movers-waiting {
@@ -7950,20 +7958,44 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   width: min(60%, 15rem);
 }
 
-/* The sheet: the reason first, then who did it. */
-#movers-body > .movers-lead {
-  margin: 0 0.15rem 1.35rem;
-  font-size: 1rem;
-  line-height: 1.5;
+/* The sheet: the answer, what it came from, then each fund on a line. */
+#movers-body > .movers-lead { margin: 0 0.15rem; }
+
+.movers-lead h4 {
+  margin: 0 0 0.4rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
-.mover {
-  padding: 0 0.15rem;
+.movers-lead p {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
-.mover + .mover {
-  margin-top: 1.6rem;
+.movers-lead .movers-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.85rem;
+  margin-top: 0.5rem;
 }
+
+.movers-kicker {
+  margin: 0 0.15rem 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+#movers-body > * + .movers-kicker { margin-top: 1.75rem; }
+
+.mover { padding: 0 0.15rem; }
+
+.mover + .mover { margin-top: 0.85rem; }
 
 .mover-head {
   display: flex;
@@ -7975,17 +8007,12 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 
 .mover-head strong {
   min-width: 0;
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .mover-head span {
   font-size: 0.8125rem;
   font-weight: 500;
-}
-
-.mover-head small {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
 }
 
 .mover-head b {
@@ -7996,7 +8023,7 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 
 .mover-bar {
   height: 0.25rem;
-  margin: 0.45rem 0 0.55rem;
+  margin-top: 0.45rem;
   border-radius: 999px;
   background: var(--muted);
 }
@@ -8008,85 +8035,18 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   background: currentColor;
 }
 
-.mover p {
-  margin: 0 0 0.35rem;
-  font-size: 0.875rem;
-  line-height: 1.45;
-}
+.mover-funds { margin: -0.65rem 0.15rem 0; }
 
-.mover-share + .mover-share {
-  margin-top: 0.4rem;
-}
+.mover-fund { padding: 0.65rem 0; }
 
-.mover-again {
-  color: var(--muted-foreground);
-  font-size: 0.8125rem;
-}
+.mover-fund + .mover-fund { border-top: 1px solid var(--border); }
 
-.mover-share-head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.mover-share-head span {
-  margin-right: auto;
-}
-
-.mover-share-head small {
+.mover-fund small {
+  display: block;
+  margin-top: 0.1rem;
   color: var(--muted-foreground);
   font-size: 0.75rem;
-}
-
-.mover-share-head b {
-  min-width: 3.2rem;
-  font-weight: 550;
-  text-align: right;
-}
-
-.mover-share p {
-  margin: 0.1rem 0 0;
-  color: var(--foreground);
-  font-size: 0.8125rem;
-}
-
-.movers-link {
-  display: block;
-  padding: 0.25rem 0;
-  color: var(--muted-foreground);
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  text-decoration: none;
-}
-
-.movers-link small {
-  display: block;
-  font-size: 0.6875rem;
-  opacity: 0.8;
-}
-
-@media (hover: hover) {
-  .movers-link:hover span { color: var(--foreground); text-decoration: underline; text-underline-offset: 0.15em; }
-}
-
-.movers-link:focus-visible {
-  border-radius: 0.25rem;
-  outline: 2px solid var(--ring);
-}
-
-.movers-kicker {
-  margin: 1.75rem 0.15rem 0.35rem;
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-#movers-body > .movers-link {
-  margin: 0 0.15rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .movers-note {
@@ -8108,10 +8068,6 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   .movers-refresh.is-busy svg { animation: none; }
 }
 
-.mover > p { margin-bottom: 0.5rem; }
-
-.mover-share:has(p) { margin-bottom: 0.65rem; }
-
 .movers-source {
   color: var(--muted-foreground);
   font-size: 0.75rem;
@@ -8122,6 +8078,91 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 }
 
 .movers-source:hover { color: var(--foreground); }
+
+/* ─── Phone: the figures around the chart keep to themselves ────────── */
+/* Invested and Open on one line for a day, on two beside what was added;
+   the date is a line of text between its arrows. */
+@media (max-width: 860px) {
+  #graph-legend .legend-stat {
+    flex-flow: row wrap;
+    align-items: baseline;
+    align-content: start;
+    gap: 0 0.35rem;
+    padding: 0;
+    border: 0;
+  }
+
+  #graph-legend .legend-stats {
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    gap: 0 0.6rem;
+  }
+
+  #graph-legend .legend-stats.is-two {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.1rem 1.1rem;
+  }
+
+  #graph-legend .summary-item-label {
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  #graph-legend .legend-stat-value {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 550;
+  }
+
+  #graph-legend .legend-stat-value .cents { display: none; }
+
+  #graph-legend .legend-stat-sub {
+    margin: 0;
+    font-size: 0.75rem;
+  }
+
+  /* Beside what was added: the name on top, its figures under it. */
+  #graph-legend .legend-stats:not(.is-two) .summary-item-label { flex-basis: 100%; }
+
+  #graph-legend .legend-stats:not(.is-two) .legend-stat {
+    column-gap: 0.3rem;
+    row-gap: 0.1rem;
+  }
+
+  #graph-legend .legend-stats:not(.is-two) .legend-stat-value {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  #graph-legend .legend-stats:not(.is-two) .legend-stat-sub { font-size: 0.6875rem; }
+
+  #graph-legend .legend-stat-flow { column-gap: 0.05rem; }
+
+  #graph-legend .legend-stat-flow:not(:disabled) .legend-stat-sub { align-self: center; }
+
+  #graph-legend .legend-stat-days { display: none; }
+
+  #view-portfolio .date-nav {
+    display: flex;
+    gap: 0.25rem;
+    margin: 0.1rem 0 0.15rem;
+  }
+
+  #view-portfolio .period-label {
+    height: 2rem;
+    padding: 0 0.5rem;
+    border: 0;
+    background: none;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  #view-portfolio .period-label svg { display: none; }
+}
 
 /* ─── Desktop: the positions belong in the first view ───────────────── */
 /* Period and date on one line, and a chart as tall as the window allows. */

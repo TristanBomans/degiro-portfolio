@@ -20,7 +20,7 @@ const { createPriceBook } = require('./priceBook');
 const { createClerkKeys } = require('./clerkKeys');
 const { resolveTickerFromIsin } = require('./tickerResolver');
 const { dayPrices, dayValues } = require('./dayPrices');
-const { dayMovers } = require('./movers');
+const { dayMovers, dayBackground } = require('./movers');
 const { createSummaries } = require('./newsSummary');
 const { getYahoo, fetchStockPrices, fetchManualHoldingPrices, fetchIndexPrices, fetchLiveQuotes, persistManualLivePriceSnapshot } = require('./priceFetcher');
 const { clearDegiroTrades, processTransactionFile, processSaxoPdf, processAccountFile, processConfirmationRows, previewConfirmationRows, listImportBatches, undoImportBatch, importBatch, addSaxoCashMovements } = require('./importData');
@@ -2130,7 +2130,7 @@ app.get('/api/day-chart', async (req, res) => {
 });
 
 // ─── What moved today ────────────────────────────────────────────────
-// The shares inside the funds that moved the money most, with their news.
+// How much the shares did and how much the currencies, with the explanation.
 // `fresh=1` is somebody asking for it again.
 const summaries = createSummaries();
 
@@ -2138,16 +2138,16 @@ const summaries = createSummaries();
 // where it is switched on (accountsCli.js ai).
 const mayHaveSummary = (req) => Boolean(config.ANTHROPIC_API_KEY) && (!accountsEnabled || Boolean(req.account?.aiSummary));
 
-function moversAsAsked(req, options) {
+function positionsAsAsked(req) {
   const { held } = heldAsAsked(req, notifierLib.brusselsNow().date);
-  return dayMovers(held.map((h) => ({
-    name: h.name, ticker: h.ticker, value: h.qty * (h.last || 0) * h.rate, before: h.qty * (h.previous || 0) * h.rate,
-  })), options);
+  return held.map((h) => ({
+    name: h.name, ticker: h.ticker, value: h.qty * (h.last || 0) * h.rate, before: h.qty * (h.previous || 0) * h.rate, currency: h.currency, at: h.at,
+  }));
 }
 
 app.get('/api/day-movers', async (req, res) => {
   try {
-    const answer = await moversAsAsked(req, { fresh: req.query.fresh === '1' });
+    const answer = await dayMovers(positionsAsAsked(req), { fresh: req.query.fresh === '1' });
     res.set('Cache-Control', 'no-store').json({ ...answer, ai: mayHaveSummary(req) });
   } catch (err) {
     console.error('[Movers]', err.message);
@@ -2162,7 +2162,7 @@ app.get('/api/day-movers/status', (req, res) => {
 app.get('/api/day-movers/summary', async (req, res) => {
   if (!mayHaveSummary(req)) return res.status(403).json({ error: 'Summaries are off for this portfolio' });
   try {
-    const news = await moversAsAsked(req);
+    const news = await dayBackground(positionsAsAsked(req), { fresh: req.query.fresh === '1' });
     const summary = await summaries.summary({
       account: currentDbFile() || 'default',
       question: `${includeOtherBrokers(req)}|${String(req.query.keys || '')}`,

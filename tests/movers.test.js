@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { sumMovers, byTicker, regionOf, inPounds, pickNews, companyName } = require('../src/movers');
+const { sumMovers, sumCauses, splitMove, currencyMove, hoursOf, byTicker, regionOf, inPounds, pickNews, companyName } = require('../src/movers');
+const { exposureOf } = require('../src/exposure');
 const { createSummaries, promptFor } = require('../src/newsSummary');
 const { openAccounts } = require('../src/accounts');
 
@@ -50,6 +51,43 @@ test('a share is of the market it trades on, and London is in pounds', () => {
   assert.deepEqual(inPounds(250, 'USD'), { price: 250, currency: 'USD' });
 });
 
+test('a fund is known by its index: hedged has no dollar, a share has its own currency', () => {
+  const of = (name, ...more) => exposureOf(name, null, ...more)?.weights;
+  assert.deepEqual(of('Some S&P 500 UCITS ETF'), { USD: 1 });
+  assert.deepEqual(of('Some S&P 500 EUR Hedged UCITS ETF'), {});
+  assert.ok(of('Core MSCI World').USD > 0.6 && of('Core MSCI World').USD < 0.8);
+  assert.equal(of('MSCI EM IMI').USD, undefined);
+  assert.equal(exposureOf('Some S&P 500 Information Technology ETF', null).kind, 'American technology shares');
+  assert.equal(of('Nobody knows'), undefined);
+  assert.deepEqual(exposureOf('Own NV', [], 'EUR').weights, {});
+  assert.deepEqual(exposureOf('Odd fund', [{ symbol: 'AAA', name: 'A', weight: 0.3 }, { symbol: 'B.PA', name: 'B', weight: 0.1 }]).weights, { USD: 0.3 / 0.4 });
+});
+
+test('the hours of a day run from the last trade before it to its price', () => {
+  const t = (s) => Date.parse(s);
+  const chart = { offset: 0, points: [[t('2026-03-03T09:00Z'), 1], [t('2026-03-03T16:30Z'), 1], [t('2026-03-04T08:00Z'), 1], [t('2026-03-04T10:00Z'), 1]] };
+  const from = t('2026-03-03T16:30Z');
+  assert.deepEqual(hoursOf(chart, '2026-03-04T09:00:00Z'), { from, to: t('2026-03-04T09:00Z') });
+  assert.deepEqual(hoursOf(chart, '2026-03-04'), { from, to: t('2026-03-04T10:00Z') });
+  assert.equal(hoursOf(chart, '2026-03-03'), null);
+});
+
+test('a stronger dollar lifts a fund in euro, not one in dollars; the parts add up', () => {
+  const hours = { from: 10, to: 20 };
+  const rates = { USD: [[5, 1.1], [15, 1.0]], JPY: [[5, 100], [15, 100]] };
+  const moves = currencyMove({ USD: 0.5, JPY: 0.5 }, 'EUR', rates, hours);
+  assert.ok(Math.abs(moves.USD - 5) < 1e-9 && Math.abs(moves.JPY) < 1e-9);
+  assert.ok(Math.abs(currencyMove({ USD: 1 }, 'USD', rates, hours).USD) < 1e-9);
+  assert.equal(currencyMove({ GBP: 0.5 }, 'EUR', rates, hours), null);
+
+  const fund = { before: 1000, eur: 30, split: null };
+  const split = splitMove(fund, moves);
+  assert.deepEqual([split.dollar.eur, split.other.eur, split.shares.eur], [50, 0, -20]);
+  const { total, causes } = sumCauses([{ ...fund, split }, { before: 1000, eur: 10, split: null }]);
+  assert.deepEqual([total.eur, causes.dollar.eur, causes.shares.eur], [40, 50, -10]);
+  assert.equal(sumCauses([fund]).causes, null);
+});
+
 test('a fund at two brokers is one, the biggest move first', () => {
   const funds = byTicker([
     { ticker: 'A', name: 'A', value: 110, before: 100 },
@@ -74,55 +112,69 @@ test('news is about the share, recent, and not about a move the other way', () =
   assert.deepEqual(picked.map((a) => a.title).filter((t) => /rise$|Somebody|order|Should/.test(t)), []);
 });
 
-const news = (title = 'Acme shares jump', pct = 4) => ({
-  funds: [{ name: 'My World Fund', eur: 1234.56, pct: 1, movers: ['ACM'] }],
-  movers: [{ symbol: 'ACM', name: 'Acme', eur: 1234.56, pct, at: at(1).toISOString(), news: [{ title, publisher: 'Reuters', url: 'https://example.com/a', at: at(2).toISOString() }] }],
-  market: [],
+const part = (pct) => ({ pct, eur: pct * 1234.56 });
+const news = (title = 'Acme shares jump', { shares = 1, dollar = 0.2 } = {}) => ({
+  hours: { from: NOW - 3600e3, to: NOW },
+  total: part(shares + dollar),
+  causes: { shares: part(shares), dollar: part(dollar), other: part(0) },
+  funds: [{ name: 'My World Fund', kind: 'shares from everywhere', eur: 1234.56, pct: 1.2, share: 1, split: null }],
+  shares: [{ name: 'Acme', fund: 0, weight: 0.05, move: 4, session: 5, traded: at(1).toISOString() }],
+  markets: [{ name: 'Oil', move: null }],
+  news: [{ title, publisher: 'Reuters', url: 'https://example.com/a', at: at(2).toISOString() }],
 });
+const answer = (more) => ({ headline: 'Acme did it.', text: 'Sales.', sources: [1], ...more });
 
 test('no amounts and no fund names leave the app', () => {
-  assert.doesNotMatch(promptFor(news()), /1234|eur|€|My World/i);
+  assert.doesNotMatch(promptFor(news()), /1234|1481|eur"|€|My World/i);
 });
 
-test('the same headlines are paid for once, new ones after an hour or on asking', async () => {
+test('the same day is paid for once, new headlines after an hour or on asking', async () => {
   let clock = NOW;
   let calls = 0;
-  const { summary } = createSummaries({
-    now: () => clock,
-    write: async () => ({ summary: `Written ${++calls}`, reasons: [{ symbol: 'ACM', headline: 1, reason: 'Sales.' }, { symbol: 'NOPE', headline: 1, reason: 'x' }] }),
-  });
+  const { summary } = createSummaries({ now: () => clock, write: async () => answer({ text: `Written ${++calls}` }) });
   const ask = (more) => summary({ account: 'a', question: 'q', day: '2026-03-04', news: news(), ...more });
 
   const [first, same] = await Promise.all([ask(), ask()]);
-  assert.equal(first.summary, 'Written 1');
+  assert.deepEqual([first.headline, first.text, first.sources], ['Acme did it', 'Written 1', news().news]);
   assert.equal(same, first);
-  assert.deepEqual(first.reasons, { ACM: { text: 'Sales.', article: news().movers[0].news[0] } });
-  clock += 5 * 60 * 1000;
-  assert.equal((await ask({ news: news('Acme recalled') })).summary, 'Written 1');
-  assert.equal((await ask({ fresh: true })).summary, 'Written 1');
-  assert.equal((await ask({ news: news('Acme recalled'), fresh: true })).summary, 'Written 2');
+  clock += 6 * 60 * 1000;
+  assert.equal((await ask({ news: news('Acme recalled') })).text, 'Written 1');
+  assert.equal((await ask({ fresh: true })).text, 'Written 1');
+  assert.equal((await ask({ news: news('Acme recalled'), fresh: true })).text, 'Written 2');
   clock += 61 * 60 * 1000;
-  assert.equal((await ask({ news: news('Acme again') })).summary, 'Written 3');
-  assert.equal((await ask({ account: 'b' })).summary, 'Written 4');
+  assert.equal((await ask({ news: news('Acme again') })).text, 'Written 3');
+  assert.equal((await ask({ account: 'b' })).text, 'Written 4');
 });
 
-test('a reason needs the headline it came from', async () => {
-  for (const headline of [null, 0, 9]) {
-    const { summary } = createSummaries({ now: () => NOW, write: async () => ({ summary: 'x', funds: [{ headline, reason: 'Made up.' }], reasons: [{ symbol: 'ACM', headline, reason: 'Made up.' }] }) });
-    const answer = await summary({ account: 'a', question: 'q', day: '2026-03-04', news: news() });
-    assert.deepEqual([answer.reasons, answer.funds], [{}, [null]]);
-  }
+test('a day that turned is explained again, not every minute', async () => {
+  let clock = NOW;
+  let calls = 0;
+  const { summary } = createSummaries({ now: () => clock, write: async () => answer({ text: `Written ${++calls}` }) });
+  const ask = (day) => summary({ account: 'a', question: 'q', day: '2026-03-04', news: news('Same', day) });
+  await ask();
+  clock += 60 * 1000;
+  assert.equal((await ask({ shares: -1 })).text, 'Written 1');
+  clock += 5 * 60 * 1000;
+  assert.equal((await ask({ shares: 1.1 })).text, 'Written 1');
+  assert.equal((await ask({ shares: -1 })).text, 'Written 2');
+  clock += 6 * 60 * 1000;
+  assert.equal((await ask({ shares: -0.1, dollar: -1 })).text, 'Written 3');
+});
+
+test('only sources that exist are shown', async () => {
+  const { summary } = createSummaries({ now: () => NOW, write: async () => answer({ sources: [0, 9, 1, 1] }) });
+  assert.deepEqual((await summary({ account: 'a', question: 'q', day: '2026-03-04', news: news() })).sources, news().news);
 });
 
 test('a day has a limit, also when writing fails', async () => {
   let calls = 0;
   const { summary } = createSummaries({ now: () => NOW, write: async () => { calls++; throw new Error('down'); } });
-  let answer;
+  let last;
   for (let i = 0; i < 60; i++) {
-    answer = await summary({ account: 'a', question: 'q', day: '2026-03-04', news: news(`Title ${i}`) }).catch(() => 'failed');
+    last = await summary({ account: 'a', question: 'q', day: '2026-03-04', news: news(`Title ${i}`) }).catch(() => 'failed');
   }
   assert.equal(calls, 40);
-  assert.equal(answer, null);
+  assert.equal(last, null);
 });
 
 test('summaries are off for an account until switched on', () => {
