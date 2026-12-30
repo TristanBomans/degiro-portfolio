@@ -8080,9 +8080,11 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
 .movers-source:hover { color: var(--foreground); }
 
 /* ─── Phone: the figures around the chart keep to themselves ────────── */
-/* Invested and Open on one line for a day, on two beside what was added;
-   the date is a line of text between its arrows. */
+/* A day is about the day: Invested and Open come with the longer periods.
+   The date is a line of text between its arrows. */
 @media (max-width: 860px) {
+  #graph-legend.is-one-day { display: none; }
+
   #graph-legend .legend-stat {
     flex-flow: row wrap;
     align-items: baseline;
@@ -8193,6 +8195,10 @@ html.role-viewer :is(#view-plan [data-mix-open], #view-plan .buy-monthly, .bp-st
   .portfolio-panel .portfolio-head { position: static; }
   .portfolio-panel .seg.portfolio-head-mode { top: 1rem; right: 1rem; }
   .portfolio-panel .chart-shell { display: contents; }
-  .portfolio-panel #graph-legend { grid-area: 1 / 2; align-self: end; margin-right: 6rem; }
+  /* Line by line with the value: name, amount and change each on one height. */
+  .portfolio-panel #graph-legend { grid-area: 1 / 2; margin: 0 6rem 0.85rem 0; }
+  .portfolio-panel .legend-stats { height: 100%; }
+  .portfolio-panel .legend-stat { justify-content: space-between; gap: 0; padding-block: 0; }
+  .portfolio-panel .legend-stat-value { position: relative; top: 0.23rem; }
   .portfolio-panel :is(.broker-line, .chart-canvas-wrap, .chart-foot) { grid-column: 1 / -1; }
 }

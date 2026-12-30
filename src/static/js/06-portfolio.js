@@ -213,6 +213,7 @@
     }));
     // A day shows none of those lines, only its own movement.
     $('graph-legend').classList.toggle('is-day', Boolean(dayChart(win)));
+    $('graph-legend').classList.toggle('is-one-day', win.oneDay);
     // The blue line is the value above; the legend names what else is drawn
     // (the two lines and the bars of money added) with their figures.
     setHtml($('graph-legend'), graphLegendHtml([
