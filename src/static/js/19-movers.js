@@ -81,6 +81,8 @@
 
   function positionWhyHtml(holding) {
     if (holding.kind === 'closed' || state.selectedLotId || state.selectedPerfRange !== '1D') return '';
+    // Its exchange was closed: nothing to explain.
+    if (positionDayChange(holding)?.eur === 0) return '';
     return whyHtml(positionMoversQuery(holding), positionTitle(holding.name));
   }
 

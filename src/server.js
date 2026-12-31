@@ -352,6 +352,20 @@ function getStockLatestClose(db, stockId) {
   ).get(stockId);
 }
 
+const priceDayOf = (row) => (row?.date || '').slice(0, 10);
+
+// The last day anything held got a price. A day's change is about that day: a
+// fund whose exchange was closed did not move then, so what it did the session
+// before is not counted again.
+function lastSessionDay(db, includeManual = true) {
+  return answers.memo(db, `last-session|${includeManual}`, () => {
+    const held = db.prepare('SELECT stock_id AS id FROM transactions GROUP BY stock_id HAVING SUM(quantity) > 1e-8').all();
+    const days = held.map((s) => priceDayOf(getStockLatestPrice(db, s.id)));
+    if (includeManual) days.push(...getManualHoldings(db).map((m) => priceDayOf(getManualHoldingLatestPrice(db, m.id))));
+    return days.reduce((last, day) => (day > last ? day : last), '');
+  });
+}
+
 // Every price of every holding: Map of holding id → [{ date, day, close, currency }].
 const priceBooks = new WeakMap();
 
@@ -392,11 +406,12 @@ function readManualHoldings(db) {
   const { globalRates, historicalRates } = loadExchangeRates(db);
   const currentYear = new Date().getFullYear();
   const ytdStartDate = `${currentYear}-01-01`;
+  const session = lastSessionDay(db);
 
   return holdings.map((h) => {
     const latest = getManualHoldingLatestPrice(db, h.id);
     const latestDay = latest ? (latest.date || '').split('T')[0] : null;
-    const prev = latestDay ? getManualHoldingPrevDayPrice(db, h.id, latestDay) : null;
+    const prev = latestDay && latestDay < session ? latest : latestDay ? getManualHoldingPrevDayPrice(db, h.id, latestDay) : null;
 
     const currency = latest?.currency || h.currency || 'EUR';
     const rate = globalRates[currency] ?? fallbacks[currency] ?? 1.0;
@@ -1527,11 +1542,12 @@ computed('/api/holdings', (req) => {
   if (holdings.length) {
     const { globalRates, historicalRates } = loadExchangeRates(db);
     const ytdStartDate = `${new Date().getFullYear()}-01-01`;
+    const session = lastSessionDay(db, includeManual);
 
     for (const h of holdings) {
       const latest = getStockLatestPrice(db, h.id);
       const latestDay = latest ? (latest.date || '').split('T')[0] : null;
-      const prev = latestDay ? getStockPrevDayPrice(db, h.id, latestDay) : null;
+      const prev = latestDay && latestDay < session ? latest : latestDay ? getStockPrevDayPrice(db, h.id, latestDay) : null;
       let priceChangePct = null;
       if (latest?.close && prev?.close && prev.close > 0) {
         priceChangePct = ((latest.close - prev.close) / prev.close) * 100;
@@ -2139,9 +2155,11 @@ const summaries = createSummaries();
 const mayHaveSummary = (req) => Boolean(config.ANTHROPIC_API_KEY) && (!accountsEnabled || Boolean(req.account?.aiSummary));
 
 function positionsAsAsked(req) {
-  const { held } = heldAsAsked(req, notifierLib.brusselsNow().date);
+  // Before the open and in the weekend: the last session, like the app itself.
+  const day = lastSessionDay(getDb(), includeOtherBrokers(req)) || notifierLib.brusselsNow().date;
+  const { held } = heldAsAsked(req, day);
   return held.map((h) => ({
-    name: h.name, ticker: h.ticker, value: h.qty * (h.last || 0) * h.rate, before: h.qty * (h.previous || 0) * h.rate, currency: h.currency, at: h.at,
+    name: h.name, ticker: h.ticker, value: h.qty * (h.last || 0) * h.rate, before: h.qty * (h.previous || 0) * h.rate, currency: h.currency, at: h.at, closed: priceDayOf({ date: h.at }) < day,
   }));
 }
 
@@ -3269,6 +3287,12 @@ computed('/api/time-travel', (req) => {
   };
   const pctOf = (gain, base) => (base > 0 ? round2((gain / base) * 100) : null);
 
+  // As in lastSessionDay, on the day that is asked.
+  const session = [
+    ...activeStockIds.filter((id) => holdingsMap[id] > 1e-8).map((id) => getStockPriceOnDate(db, id, date)),
+    ...manualHoldings.map((m) => getManualHoldingPriceOnDate(db, m.id, date)),
+  ].map(priceDayOf).reduce((last, day) => (day > last ? day : last), '');
+
   const holdingsList = [];
   let totalValueEur = 0;
   let totalDailyChangeEur = 0;
@@ -3284,7 +3308,7 @@ computed('/api/time-travel', (req) => {
     let prevPriceRow = null;
     if (priceRow) {
       const priceDay = (priceRow.date || '').split('T')[0];
-      prevPriceRow = getStockPrevDayPrice(db, stockId, priceDay);
+      prevPriceRow = priceDay < session ? priceRow : getStockPrevDayPrice(db, stockId, priceDay);
     }
 
     const price = priceRow?.close ?? null;
@@ -3375,7 +3399,7 @@ computed('/api/time-travel', (req) => {
     let prevPriceRow = null;
     if (priceRow) {
       const priceDay = (priceRow.date || '').split('T')[0];
-      prevPriceRow = getManualHoldingPrevDayPrice(db, m.id, priceDay);
+      prevPriceRow = priceDay < session ? priceRow : getManualHoldingPrevDayPrice(db, m.id, priceDay);
     }
 
     const price = priceRow?.close ?? null;

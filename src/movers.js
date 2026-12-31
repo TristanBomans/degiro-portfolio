@@ -131,12 +131,13 @@ function sumMovers(positions, holdings, quotes, limit = MAX_MOVERS) {
 }
 
 // One line per fund, whichever brokers hold it, the biggest move first.
-// positions: [{ ticker, name, value, before }], both in euro.
+// positions: [{ ticker, name, value, before }], both in euro. `closed`: its
+// exchange was, so it has no move to take apart.
 function byTicker(positions) {
   const funds = new Map();
-  for (const { ticker, name, value, before, currency, at } of positions) {
+  for (const { ticker, name, value, before, currency, at, closed = false } of positions) {
     if (!ticker || !(value > 0)) continue;
-    const fund = funds.get(ticker) || { ticker, name, value: 0, before: 0, currency, at };
+    const fund = funds.get(ticker) || { ticker, name, value: 0, before: 0, currency, at, closed };
     fund.value += value;
     fund.before += before > 0 ? before : value;
     funds.set(ticker, fund);
@@ -308,7 +309,7 @@ async function measured(positions, maxAge) {
     Promise.all(funds.map((f) => fundHoldings(f.ticker))), Promise.all(funds.map((f) => chartOf(f.ticker, maxAge, { extended: false }))),
   ]);
   const known = funds.map((f, i) => ({
-    ...f, holdings: holdings[i], exposure: exposureOf(f.name, holdings[i], f.quoted), hours: charts[i] ? hoursOf(charts[i], f.at) : null,
+    ...f, holdings: holdings[i], exposure: exposureOf(f.name, holdings[i], f.quoted), hours: charts[i] && !f.closed ? hoursOf(charts[i], f.at) : null,
   }));
   const currencies = [...new Set(known.filter((f) => f.exposure && f.hours).flatMap((f) => [f.quoted, ...Object.keys(f.exposure.weights)]))].filter((c) => c !== 'EUR');
   const rates = Object.fromEntries(await Promise.all(currencies.map(async (c) => [c, (await chartOf(`EUR${c}=X`, maxAge))?.points])));
@@ -332,12 +333,14 @@ async function dayMovers(positions, { fresh = false } = {}) {
 async function dayBackground(positions, { fresh = false } = {}) {
   const maxAge = fresh ? FRESH_MS : QUOTES_MS;
   const newsAge = fresh ? FRESH_MS : NEWS_MS;
-  const funds = await measured(positions, maxAge);
+  const all = await measured(positions, maxAge);
+  // One that did not trade explains nothing; it only weighs in the total.
+  const funds = all.filter((f) => !f.closed);
   const holdings = Object.fromEntries(funds.map((f) => [f.ticker, f.holdings]));
   const symbols = funds.flatMap((f) => (f.holdings?.length ? f.holdings.map((h) => h.symbol) : f.holdings ? [f.ticker] : []));
   const { movers } = sumMovers(funds, holdings, await shareQuotes(symbols, maxAge));
   const hours = [...funds].sort((a, b) => b.value - a.value).find((f) => f.hours)?.hours || null;
-  const { total, causes } = sumCauses(funds);
+  const { total, causes } = sumCauses(all);
   const regions = new Set(movers.map((m) => regionOf(m.symbol)));
   const searches = [
     ...MARKETS.filter((m) => regions.has(m.region)).map((m) => ({ query: m.query, about: { name: m.name } })),
